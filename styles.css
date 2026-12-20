@@ -656,8 +656,14 @@ body::after {
 :root[data-mood="paper"] body::after { opacity: 0.1; }
 
 /* ---------- shelf: a crate of records on the left, the record in front described on the right ---------- */
+/* On wide screens the record column runs out to the left edge of the window; the details stay in line with the header. */
+@media (min-width: 901px) {
+  body:is([data-route="library"], [data-route="lectern"], [data-route="community"]) .view {
+    max-width: none; padding-left: 64px; padding-right: max(var(--pad), calc((100vw - var(--max)) / 2 + var(--pad)));
+  }
+}
 .shelf {
-  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.75fr); grid-template-rows: auto 1fr;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); grid-template-rows: auto 1fr;
   grid-template-areas: "crate head" "crate stage"; gap: 0 64px; margin-top: -16px;
 }
 .dig { grid-area: crate; display: flex; flex-direction: column; height: calc(100dvh - var(--top-h) - 40px); min-height: 560px; position: sticky; top: calc(var(--top-h) + 16px); }
@@ -681,9 +687,9 @@ body::after {
   content: ''; position: absolute; left: 0; top: 50%; width: 80cqw; height: 80cqh; translate: 0 -50%; pointer-events: none;
   background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 24%, transparent), transparent);
 }
-.flow-track { position: absolute; inset: 0; perspective: 900px; perspective-origin: 30% 50%; }
+.flow-track { position: absolute; inset: 0; perspective: 1200px; perspective-origin: 28% 50%; }
 .fs {
-  position: absolute; left: 8cqw; top: 50%; width: min(50cqw, 37cqh); aspect-ratio: 1; margin-top: calc(min(50cqw, 37cqh) / -2);
+  position: absolute; left: 0; top: 50%; width: min(56cqw, 50cqh); aspect-ratio: 1; margin-top: calc(min(56cqw, 50cqh) / -2);
   transform-origin: 50% 50%; will-change: transform, opacity;
 }
 .fs .sleeve {
