@@ -1,11 +1,11 @@
 // Offline copy of the site itself. Tabs live in IndexedDB or the account, not here.
 // Change CACHE after editing any file listed below so browsers fetch the new versions.
-const CACHE = 'riffbook-20';
+const CACHE = 'riffbook-21';
 const FILES = [
-  './', 'index.html', 'styles.css?v=20', 'manifest.webmanifest', 'icons/mark.svg',
+  './', 'index.html', 'styles.css?v=21', 'manifest.webmanifest', 'icons/mark.svg',
   'privacy.html', 'terms.html', 'copyright.html', 'credits.html', 'legal.js',
   'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2',
-  'js/config.js?v=20', 'js/cloud.js?v=20', 'js/store.js?v=20', 'js/songs.js?v=20', 'js/lessons.js?v=20', 'js/mode.js?v=20', 'js/texttab.js?v=20', 'js/cover.js?v=20', 'js/player.js?v=20', 'js/app.js?v=20',
+  'js/config.js?v=21', 'js/cloud.js?v=21', 'js/store.js?v=21', 'js/songs.js?v=21', 'js/lessons.js?v=21', 'js/mode.js?v=21', 'js/texttab.js?v=21', 'js/cover.js?v=21', 'js/player.js?v=21', 'js/app.js?v=21',
   'vendor/alphatab/alphaTab.min.js', 'vendor/alphatab/font/Bravura.woff2', 'vendor/alphatab/font/Bravura.woff',
   'vendor/alphatab/soundfont/sonivox.sf2',
 ];
@@ -27,7 +27,8 @@ self.addEventListener('fetch', (e) => {
   };
   const fresh = e.request.mode === 'navigate' || /\.(html|js|css|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/');
   if (fresh) {
-    e.respondWith(fetch(e.request).then(store).catch(() => caches.match(e.request, { ignoreSearch: e.request.mode === 'navigate' }).then((hit) => hit || caches.match('index.html'))));
+    // no-cache: ask the server every time instead of using the browser's 10-minute copy of the page.
+    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(store).catch(() => caches.match(e.request, { ignoreSearch: e.request.mode === 'navigate' }).then((hit) => hit || caches.match('index.html'))));
   } else {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then(store)));
   }

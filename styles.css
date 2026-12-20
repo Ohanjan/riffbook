@@ -681,9 +681,9 @@ body::after {
   content: ''; position: absolute; left: 0; top: 50%; width: 80cqw; height: 80cqh; translate: 0 -50%; pointer-events: none;
   background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 24%, transparent), transparent);
 }
-.flow-track { position: absolute; inset: 0; perspective: 1100px; perspective-origin: 30% 50%; }
+.flow-track { position: absolute; inset: 0; perspective: 900px; perspective-origin: 30% 50%; }
 .fs {
-  position: absolute; left: 8cqw; top: 50%; width: min(52cqw, 46cqh); aspect-ratio: 1; margin-top: calc(min(52cqw, 46cqh) / -2);
+  position: absolute; left: 8cqw; top: 50%; width: min(50cqw, 37cqh); aspect-ratio: 1; margin-top: calc(min(50cqw, 37cqh) / -2);
   transform-origin: 50% 50%; will-change: transform, opacity;
 }
 .fs .sleeve {
@@ -768,7 +768,7 @@ body::after {
   .shelf { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "crate" "stage"; margin-top: 0; }
   .dig { height: auto; min-height: 0; position: static; margin-top: 18px; }
   .flow { flex: none; height: min(130vw, 640px); }
-  .fs { left: 6cqw; width: min(58cqw, 40cqh); margin-top: calc(min(58cqw, 40cqh) / -2); }
+  .fs { left: 6cqw; width: min(58cqw, 34cqh); margin-top: calc(min(58cqw, 34cqh) / -2); }
   .rail { display: none; }
   .flow-pos { right: 4px; }
   .stage { padding-top: 28px; }

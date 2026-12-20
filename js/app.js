@@ -159,15 +159,16 @@
       for (let i = 0; i < els.length; i += 1) {
         const el = els[i];
         const d = i - pos, a = Math.abs(d), s = Math.sign(d);
-        if (a > 3.6) { if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden'; continue; }
+        if (a > 2.9) { if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden'; continue; }
         el.style.visibility = '';
         const near = Math.min(a, 1), far = Math.max(0, a - 1);
-        const y = s * (near * 0.66 + far * 0.4) * size;
-        const z = -(near * 170 + far * 90);
-        const rx = -s * (near * 52 + far * 8);
+        // Neighbours tuck their near edge just behind the middle sleeve, like cards in a column.
+        const y = s * (near * 0.9 + far * 0.78) * size;
+        const z = -(near * 80 + far * 70);
+        const rx = -s * (near * 24 + far * 12);
         el.style.transform = `translate3d(0, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg)`;
-        el.style.opacity = String(Math.max(0, Math.min(1, 3.4 - a)).toFixed(3));
-        el.style.setProperty('--shade', Math.min(0.62, a * 0.24).toFixed(3));
+        el.style.opacity = String(Math.max(0, Math.min(1, 2.8 - a)).toFixed(3));
+        el.style.setProperty('--shade', Math.min(0.6, a * 0.2).toFixed(3));
         el.style.zIndex = String(100 - Math.round(a * 10));
       }
     }
