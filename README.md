@@ -62,6 +62,7 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 | `js/songs.js` | Starter songs |
 | `supabase/schema.sql` | Tables, row-level security, storage bucket |
 | `vendor/alphatab/` | alphaTab 1.9.0 (MPL-2.0), its font and SoundFont, unmodified |
+| `vendor/soundfont/` | FluidR3 Mono GM sound bank (MIT, from MuseScore 3.6.2) with its licence; loaded after the small Sonivox bank so playback never waits |
 
 ## Not in this version
 

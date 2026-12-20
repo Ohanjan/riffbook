@@ -47,6 +47,15 @@
     return ytReady;
   }
 
+  // The better guitar sounds (FluidR3 Mono, 24 MB) arrive after the small built-in set, so playing never waits.
+  // Downloaded once per visit; the service worker keeps it after that.
+  const BETTER_SF = 'vendor/soundfont/FluidR3Mono_GM.sf3';
+  let betterSound = null;
+  const getBetterSound = () => (betterSound = betterSound || fetch(BETTER_SF)
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .then((b) => (b ? new Uint8Array(b) : null))
+    .catch(() => null));
+
   class Player {
     constructor(root, item, hooks) {
       this.root = root;
@@ -189,9 +198,11 @@
       this.setPlayEnabled(false);
       const api = new alphaTab.AlphaTabApi(this.el.score, this.settings());
       this.api = api;
+      this.upgrading = false;
+      this.betterSound = false;
       api.scoreLoaded.on((score) => this.onScore(score));
       api.renderFinished.on(() => { this.el.loading.hidden = true; this.root.classList.add('is-rendered'); });
-      api.playerReady.on(() => { this.ready = true; this.setPlayEnabled(true); this.applyState(); if (this.useVideo) this.attachVideoHandler(); });
+      api.playerReady.on(() => { this.ready = true; this.setPlayEnabled(true); this.applyState(); if (this.useVideo) this.attachVideoHandler(); this.upgradeSound(api); });
       api.playerStateChanged.on((e) => this.onState(e));
       api.playerPositionChanged.on((e) => this.onPosition(e));
       api.playedBeatChanged.on((beat) => { this.setBar(beat.voice.bar.index + 1); if (this.hooks.onBeat) this.hooks.onBeat(beat); });
@@ -220,6 +231,16 @@
       } catch (e) {
         this.el.loading.innerHTML = `<p class="score-error">This tab couldn’t be opened. ${String(e.message || e).slice(0, 160)}</p>`;
       }
+    }
+
+    upgradeSound(api) {
+      if (this.upgrading) return;
+      this.upgrading = true;
+      getBetterSound().then((bytes) => {
+        if (!bytes || this.api !== api) return;
+        // A copy, because the worker takes ownership of what it is sent.
+        try { api.loadSoundFont(bytes.slice(), false); this.betterSound = true; } catch (e) { /* keep the built-in sounds */ }
+      });
     }
 
     // The editor swaps in new text as you type; the sound and settings stay loaded.
