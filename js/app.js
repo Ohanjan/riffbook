@@ -101,119 +101,105 @@
     $('#navCommunity').hidden = !Cloud.enabled;
   }
 
-  // ---------- the crate: records standing in a box, flipped through one at a time ----------
-  // The front record stands upright; the ones behind lean back with their tops showing; flipped ones fall forward.
-  // Scroll, drag, the arrow keys or the rail move through them. The record in front gives the page its mood.
-  function shelf({ kind, items, headHTML, filtersHTML = '', stage, empty, addSlot = false, group = null }) {
+  // ---------- the record flow: sleeves in a vertical column, the middle one facing you ----------
+  // Sleeves above the middle tilt away at the top, sleeves below tilt away at the bottom.
+  // Scroll, drag, the arrow keys or the rail move through them. The middle record gives the page its colours
+  // as soon as it reaches the middle, and slides out of its sleeve once the column stops.
+  function shelf({ kind, items, headHTML, filtersHTML = '', stage, empty, addSlot = false }) {
     const pickKey = `rb.pick.${kind}`;
     const still = reduceMotion();
     view.innerHTML = `
       <section class="shelf shelf-${kind}">
         <div class="dig-head">${headHTML}${filtersHTML}</div>
         <div class="dig">
-          <div class="crate" tabindex="0" role="listbox" aria-label="${kind === 'lectern' ? 'Lessons' : 'Records'}" aria-roledescription="record crate" data-el="crate">
-            <span class="crate-num num" aria-hidden="true" data-el="num"></span>
-            <div class="stack" data-el="stack"></div>
-            <div class="crate-front" aria-hidden="true"><b data-el="section"></b><span class="num" data-el="pos"></span></div>
+          <div class="flow" tabindex="0" role="listbox" aria-label="${kind === 'lectern' ? 'Lessons' : 'Records'}" data-el="flow">
+            <div class="flow-track" data-el="track"></div>
             <div class="rail" data-el="rail"></div>
+            <span class="flow-pos num" aria-hidden="true" data-el="pos"></span>
           </div>
-          <p class="crate-hint">Scroll or drag to flip through · click the front record to open it</p>
         </div>
         <section class="stage" data-el="stage" aria-live="polite"></section>
       </section>`;
     const $$ = (k) => view.querySelector(`[data-el="${k}"]`);
-    const crate = $$('crate'), stack = $$('stack'), stageEl = $$('stage'), rail = $$('rail');
+    const flow = $$('flow'), track = $$('track'), stageEl = $$('stage'), rail = $$('rail');
     let list = [], els = [], ticks = [];
-    let pos = 0, target = 0, settled = -1, raf = 0, last = 0, snapTimer = 0;
+    let pos = 0, target = 0, raf = 0, last = 0, snapTimer = 0, shownTimer = 0;
+    let shown = -1; // the record whose colours and details are on the page
+    let out = -1; // the record slid out of its sleeve
+    let size = 0;
 
     const ADD = { id: '__add', add: true, title: 'Add a tab' };
-    const jitter = (i) => { const x = Math.sin(i * 12.9898) * 43758.5453; return x - Math.floor(x) - 0.5; };
     const href = (it) => (it.add ? '#/add' : `#/tab/${encodeURIComponent(it.id)}`);
+    const measure = () => { const r = els[0] && els[0].getBoundingClientRect(); size = (els[0] && els[0].offsetHeight) || (r ? r.height : 300); };
 
     function paint(filtered) {
       list = addSlot ? [...filtered, ADD] : filtered;
-      let lastGroup = null, gi = -1;
-      stack.innerHTML = list.map((it, i) => {
-        let tab = '';
-        const g = group && !it.add ? group(it) : null;
-        if (g && g !== lastGroup) { gi += 1; tab = `<span class="cs-tab" style="--g:${gi % 4}">${esc(g)}</span>`; }
-        if (g) lastGroup = g;
+      track.innerHTML = list.map((it, i) => {
         const sleeve = it.add
           ? '<span class="sleeve sleeve-add"><span class="ci-plus" aria-hidden="true"></span><b>Add a tab</b></span>'
           : Cover.sleeve(it);
-        return `<div class="cs" role="option" id="cs-${kind}-${i}" data-i="${i}" aria-selected="false" aria-label="${esc(it.title)}${it.artist ? ', ' + esc(it.artist) : ''}"
-          style="--jx:${(jitter(i) * 2.4).toFixed(2)}%;--jr:${(jitter(i + 7) * 1.4).toFixed(2)}deg">
-          ${tab}${it.add ? '' : Cover.record(it)}${sleeve}</div>`;
+        return `<div class="fs" role="option" id="fs-${kind}-${i}" data-i="${i}" aria-selected="false" aria-label="${esc(it.title)}${it.artist ? ', ' + esc(it.artist) : ''}">${it.add ? '' : Cover.record(it)}${sleeve}</div>`;
       }).join('');
-      els = [...stack.children];
+      els = [...track.children];
       rail.innerHTML = list.length > 1 ? list.map((it, i) => `<button type="button" tabindex="-1" data-i="${i}" aria-label="${esc(it.title)}"></button>`).join('') : '';
       ticks = [...rail.children];
-      if (!filtered.length && !addSlot) { stageEl.innerHTML = empty; Cover.apply(null); }
+      shown = -1; out = -1;
+      if (!list.length) { stageEl.innerHTML = empty; Cover.apply(null); $$('pos').textContent = ''; return; }
       let start = 0;
       try { const id = localStorage.getItem(pickKey); const k = list.findIndex((x) => x.id === id); if (k >= 0) start = k; } catch (e) { /* ignore */ }
-      if (!filtered.length && addSlot) start = 0;
-      pos = target = start; settled = -1;
+      if (!filtered.length) start = 0;
+      measure();
+      pos = target = start;
+      show(start);
       frame(performance.now());
     }
 
-    // ----- motion -----
+    // ----- placing the sleeves -----
     function layout() {
-      const front = Math.round(pos);
       for (let i = 0; i < els.length; i += 1) {
         const el = els[i];
-        const d = i - pos;
-        if (d < -1.6 || d > 7.5) { if (el.style.visibility !== 'hidden') { el.style.visibility = 'hidden'; } continue; }
+        const d = i - pos, a = Math.abs(d), s = Math.sign(d);
+        if (a > 3.6) { if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden'; continue; }
         el.style.visibility = '';
-        let y, z, rx, op = 1, shade = 0, rz = 0, x = 0;
-        if (d >= 0) {
-          const lean = Math.min(d, 1);
-          y = -d * 9; z = -d * 80; rx = 14 * lean; shade = Math.min(0.7, d * 0.13);
-          x = lean; rz = lean; // the jitter variables are scaled by how far back it is
-        } else {
-          const t = -d;
-          y = t * 34; z = t * 150; rx = -t * 64; op = Math.max(0, 1 - t * 1.25);
-        }
-        el.style.transform = `translate3d(calc(var(--jx) * ${x.toFixed(3)}), ${y.toFixed(2)}%, ${z.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg) rotateZ(calc(var(--jr) * ${rz.toFixed(3)}))`;
-        el.style.opacity = op.toFixed(3);
-        el.style.setProperty('--shade', shade.toFixed(3));
-        el.style.zIndex = String(1000 - Math.round(d * 10));
-        el.classList.toggle('is-front', i === front);
+        const near = Math.min(a, 1), far = Math.max(0, a - 1);
+        const y = s * (near * 0.66 + far * 0.4) * size;
+        const z = -(near * 170 + far * 90);
+        const rx = -s * (near * 52 + far * 8);
+        el.style.transform = `translate3d(0, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg)`;
+        el.style.opacity = String(Math.max(0, Math.min(1, 3.4 - a)).toFixed(3));
+        el.style.setProperty('--shade', Math.min(0.62, a * 0.24).toFixed(3));
+        el.style.zIndex = String(100 - Math.round(a * 10));
       }
-      $$('num').textContent = pad(Math.min(list.length, front + 1));
     }
     function frame(now) {
       const dt = Math.min(0.1, last ? (now - last) / 1000 : 0.016);
       last = now;
       if (still) pos = target;
-      else pos += (target - pos) * (1 - Math.exp(-dt * 11));
+      else pos += (target - pos) * (1 - Math.exp(-dt * 10));
       if (Math.abs(target - pos) < 0.002) pos = target;
       layout();
-      if (pos === target && Number.isInteger(target)) { raf = 0; last = 0; settle(target); return; }
+      // The page follows the record nearest the middle while the column moves.
+      const near = Math.max(0, Math.min(list.length - 1, Math.round(pos)));
+      if (near !== shown) { clearTimeout(shownTimer); shownTimer = setTimeout(() => show(near), 90); }
+      if (pos === target && Number.isInteger(target)) { raf = 0; last = 0; clearTimeout(shownTimer); show(target); slideOut(target); return; }
       raf = requestAnimationFrame(frame);
     }
     function go(t, { snap = true } = {}) {
       target = Math.max(0, Math.min(list.length - 1, t));
       if (snap) target = Math.round(target);
-      if (settled !== -1 && Math.round(target) !== settled) unsettle();
+      if (out !== -1 && target !== out) { els[out] && els[out].classList.remove('is-out'); out = -1; }
       if (!raf) raf = requestAnimationFrame(frame);
     }
-    function unsettle() {
-      els.forEach((el) => el.classList.remove('is-out'));
-      settled = -1;
-    }
 
-    // ----- the record in front -----
-    function settle(i) {
-      if (settled === i || !list[i]) return;
-      settled = i;
+    // ----- the record in the middle -----
+    function show(i) {
+      if (shown === i || !list[i]) return;
+      shown = i;
       const it = list[i];
-      els.forEach((el, k) => { el.setAttribute('aria-selected', String(k === i)); });
+      els.forEach((el, k) => el.setAttribute('aria-selected', String(k === i)));
       ticks.forEach((b, k) => b.toggleAttribute('aria-current', k === i));
-      crate.setAttribute('aria-activedescendant', `cs-${kind}-${i}`);
-      requestAnimationFrame(() => els[i] && els[i].classList.add('is-out'));
-      els[i].style.setProperty('--rpm', String(Cover.rpm(it.genre)));
+      flow.setAttribute('aria-activedescendant', `fs-${kind}-${i}`);
       $$('pos').textContent = `${pad(i + 1)} / ${pad(list.length)}`;
-      $$('section').textContent = it.add ? 'Your own' : (group ? group(it) : '') || '';
       try { if (!it.add) localStorage.setItem(pickKey, it.id); } catch (e) { /* ignore */ }
       if (it.add) {
         Cover.apply(null);
@@ -225,7 +211,7 @@
       }
       Cover.apply(it.palette, it.genre);
       stageEl.innerHTML = `<div class="stage-inner">${stage(it)}</div>`;
-      // Lists only carry a small thumbnail; fetch the full cover for the record in front.
+      // Lists only carry a small thumbnail; fetch the full cover for the record in the middle.
       if (it.coverThumb && !it.cover && !it.starter) {
         Store.cover(it.id).then((c) => {
           if (!c || !Cover.validImage(c)) return;
@@ -235,60 +221,65 @@
         });
       }
     }
+    function slideOut(i) {
+      if (out === i || !els[i] || list[i].add) return;
+      out = i;
+      els[i].style.setProperty('--rpm', String(Cover.rpm(list[i].genre)));
+      els[i].classList.add('is-out');
+    }
 
     // ----- input -----
-    crate.addEventListener('wheel', (e) => {
-      const step = e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY * 3 : e.deltaY / 110;
-      const atEnd = (step > 0 && target >= list.length - 1) || (step < 0 && target <= 0);
-      if (atEnd) return; // let the page scroll past the ends
+    flow.addEventListener('wheel', (e) => {
+      const step = e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY * 3 : e.deltaY / 100;
+      if ((step > 0 && target >= list.length - 1) || (step < 0 && target <= 0)) return; // let the page scroll past the ends
       e.preventDefault();
       go(target + Math.max(-1, Math.min(1, step)), { snap: false });
       clearTimeout(snapTimer);
-      snapTimer = setTimeout(() => go(Math.round(target)), 130);
+      snapTimer = setTimeout(() => go(Math.round(target)), 120);
     }, { passive: false });
 
     let drag = null;
-    crate.addEventListener('pointerdown', (e) => {
+    flow.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('.rail')) return;
-      drag = { y: e.clientY, x: e.clientX, t0: target, moved: false, v: 0, ly: e.clientY, lt: performance.now() };
-      crate.setPointerCapture(e.pointerId);
+      drag = { y: e.clientY, t0: target, moved: false, v: 0, ly: e.clientY, lt: performance.now() };
+      flow.setPointerCapture(e.pointerId);
     });
-    crate.addEventListener('pointermove', (e) => {
+    flow.addEventListener('pointermove', (e) => {
       if (!drag) return;
-      const dy = e.clientY - drag.y, dx = e.clientX - drag.x;
-      const dist = Math.abs(dy) > Math.abs(dx) ? dy : -dx;
-      if (!drag.moved && Math.abs(dist) < 6) return;
+      const dy = e.clientY - drag.y;
+      if (!drag.moved && Math.abs(dy) < 6) return;
       drag.moved = true;
       const now = performance.now();
       drag.v = (e.clientY - drag.ly) / Math.max(1, now - drag.lt);
       drag.ly = e.clientY; drag.lt = now;
-      // Pull a record toward you (drag down) to flip forward.
-      go(drag.t0 + dist / 90, { snap: false });
+      // Like scrolling a list: drag up to bring the next record to the middle.
+      go(drag.t0 - dy / (size * 0.66 || 200), { snap: false });
     });
-    const end = (e) => {
+    flow.addEventListener('pointerup', (e) => {
       if (!drag) return;
       const d = drag; drag = null;
-      if (d.moved) { go(target + d.v * 2.2); return; }
-      const el = document.elementFromPoint(e.clientX, e.clientY);
-      const cs = el && el.closest('.cs');
-      if (!cs) return;
-      const i = Number(cs.dataset.i);
-      if (i === settled) location.hash = href(list[i]);
+      if (d.moved) { go(target - d.v * 1.6); return; }
+      const hit = document.elementFromPoint(e.clientX, e.clientY);
+      const fs = hit && hit.closest('.fs');
+      if (!fs) return;
+      const i = Number(fs.dataset.i);
+      if (i === target && pos === target) location.hash = href(list[i]);
       else go(i);
-    };
-    crate.addEventListener('pointerup', end);
-    crate.addEventListener('pointercancel', () => { if (drag) { drag = null; go(target); } });
-    crate.addEventListener('keydown', (e) => {
-      const k = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, PageDown: 5, PageUp: -5 }[e.key];
+    });
+    flow.addEventListener('pointercancel', () => { if (drag) { drag = null; go(target); } });
+    flow.addEventListener('keydown', (e) => {
+      const k = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, PageDown: 4, PageUp: -4 }[e.key];
       if (k) { e.preventDefault(); go(Math.round(target) + k); }
       else if (e.key === 'Home') { e.preventDefault(); go(0); }
       else if (e.key === 'End') { e.preventDefault(); go(list.length - 1); }
-      else if ((e.key === 'Enter' || e.key === ' ') && list[settled]) { e.preventDefault(); location.hash = href(list[settled]); }
+      else if ((e.key === 'Enter' || e.key === ' ') && list[shown]) { e.preventDefault(); location.hash = href(list[shown]); }
     });
     rail.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) go(Number(b.dataset.i)); });
+    const ro = new ResizeObserver(() => { measure(); layout(); });
+    ro.observe(flow);
 
     paint(items);
-    return { paint, get selected() { return list[settled]; }, root: view.querySelector('.shelf') };
+    return { paint, get selected() { return list[shown]; }, root: view.querySelector('.shelf') };
   }
 
   // Long single words get smaller type, so a title like "Greensleeves" never breaks mid-word.
@@ -328,7 +319,6 @@
       kind: 'library',
       items: all,
       addSlot: true,
-      group: (it) => genreLabel(it.genre) || 'No genre',
       headHTML: `<header class="crate-head"><h1>Library</h1><span class="count num">${pad(all.length)}</span></header>
         <p class="crate-note">Your songs stay private ${where}.</p>`,
       filtersHTML: present.length > 1 ? chips('genre', [['', 'All'], ...present.map((g) => [g, Cover.genre(g).label])], '', 'Filter by genre') : '',
@@ -370,7 +360,6 @@
     const sh = shelf({
       kind: 'lectern',
       items: pick(),
-      group: (it) => it.level,
       headHTML: `<header class="crate-head"><h1>Lectern</h1><span class="count num" data-el="count">${pad(pick().length)}</span></header>
         <p class="crate-note">Lessons written for this site, each with an exercise to play along with.</p>`,
       filtersHTML: `
