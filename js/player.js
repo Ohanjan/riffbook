@@ -214,8 +214,9 @@
       api.error.on((e) => { this.el.loading.innerHTML = `<p class="score-error">This tab couldn’t be opened. ${String((e && e.message) || '').slice(0, 160)}</p>`; });
       const it = this.item;
       try {
-        if (it.kind === 'file' && it.bytes) api.load(new Uint8Array(it.bytes));
-        else api.tex(it.tex || '');
+        const T = window.RBTone;
+        if (it.kind === 'file' && it.bytes) { if (T) T.set(null); api.load(new Uint8Array(it.bytes)); }
+        else { if (T) T.set(T.fromTex(it.tex)); api.tex(T ? T.playTex(it.tex || '') : it.tex || ''); }
       } catch (e) {
         this.el.loading.innerHTML = `<p class="score-error">This tab couldn’t be opened. ${String(e.message || e).slice(0, 160)}</p>`;
       }
@@ -225,7 +226,9 @@
     setTex(tex) {
       this.item.tex = tex;
       if (!this.api) return;
-      try { this.api.tex(tex); } catch (e) { /* the error handler shows it */ }
+      const T = window.RBTone;
+      if (T) T.set(T.fromTex(tex));
+      try { this.api.tex(T ? T.playTex(tex) : tex); } catch (e) { /* the error handler shows it */ }
     }
 
     onScore(score) {

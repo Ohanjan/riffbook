@@ -8,7 +8,7 @@
   const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   const DURS = [1, 2, 4, 8, 16, 32];
   const DUR_NAME = { 1: 'Whole', 2: 'Half', 4: 'Quarter', 8: 'Eighth', 16: 'Sixteenth', 32: 'Thirty-second' };
-  const TUNINGS = [
+  const STD6 = [
     { id: 'std', name: 'Standard', t: [64, 59, 55, 50, 45, 40] },
     { id: 'dropd', name: 'Drop D', t: [64, 59, 55, 50, 45, 38] },
     { id: 'eb', name: 'E flat standard', t: [63, 58, 54, 49, 44, 39] },
@@ -19,20 +19,49 @@
     { id: 'dadgad', name: 'DADGAD', t: [62, 57, 55, 50, 45, 38] },
     { id: 'openg', name: 'Open G', t: [62, 59, 55, 50, 43, 38] },
     { id: 'opend', name: 'Open D', t: [62, 57, 54, 50, 45, 38] },
-    { id: 'std7', name: '7-string', t: [64, 59, 55, 50, 45, 40, 35] },
-    { id: 'std8', name: '8-string', t: [64, 59, 55, 50, 45, 40, 35, 30] },
-    { id: 'bass', name: 'Bass', t: [43, 38, 33, 28] },
-    { id: 'dropdbass', name: 'Bass, drop D', t: [43, 38, 33, 26] },
-    { id: 'bass5', name: '5-string bass', t: [43, 38, 33, 28, 23] },
   ];
-  const SOUNDS = [
-    { id: 'acousticguitarsteel', name: 'Acoustic guitar', prog: [25] },
-    { id: 'acousticguitarnylon', name: 'Nylon guitar', prog: [24] },
-    { id: 'electricguitarclean', name: 'Clean electric', prog: [26, 27, 28] },
-    { id: 'overdrivenguitar', name: 'Overdrive', prog: [29] },
-    { id: 'distortionguitar', name: 'Distortion', prog: [30, 31] },
-    { id: 'electricbassfinger', name: 'Bass', prog: [32, 33, 34, 35, 36, 37, 38, 39] },
-  ];
+  // Tunings by number of strings, high string first.
+  const TUNINGS = {
+    6: STD6,
+    7: [
+      { id: 'std7', name: 'Standard', t: [64, 59, 55, 50, 45, 40, 35] },
+      { id: 'dropa7', name: 'Drop A', t: [64, 59, 55, 50, 45, 40, 33] },
+      { id: 'a7', name: 'A standard', t: [62, 57, 53, 48, 43, 38, 33] },
+    ],
+    8: [
+      { id: 'std8', name: 'Standard', t: [64, 59, 55, 50, 45, 40, 35, 30] },
+      { id: 'drope8', name: 'Drop E', t: [64, 59, 55, 50, 45, 40, 35, 28] },
+    ],
+    4: [{ id: 'bass', name: 'Bass standard', t: [43, 38, 33, 28] }, { id: 'dropdbass', name: 'Bass drop D', t: [43, 38, 33, 26] }],
+    5: [{ id: 'bass5', name: '5-string bass', t: [43, 38, 33, 28, 23] }],
+  };
+  const findTuning = (t) => (TUNINGS[t.length] || []).find((x) => x.t.join() === t.join());
+  const INST = { acoustic: 'Acoustic guitar', electric: 'Electric guitar', bass: 'Bass' };
+  const DRIVE_PROG = { clean: 'electricguitarclean', crunch: 'overdrivenguitar', lead: 'distortionguitar', metal: 'distortionguitar' };
+  const baseTone = () => { const t = { ...(window.RBTone ? RBTone.DEFAULT : { drive: 'clean', gain: 5, bass: 5, mid: 5, treble: 5, reverb: 2, nylon: false }) }; delete t.inst; return t; };
+  function soundOf(song) {
+    if (song.inst === 'acoustic') return song.tone.nylon ? 'acousticguitarnylon' : 'acousticguitarsteel';
+    if (song.inst === 'bass') return 'electricbassfinger';
+    return DRIVE_PROG[song.tone.drive] || 'electricguitarclean';
+  }
+  // The tone settings that go with the tab (and to the amp while playing).
+  const toneOf = (song) => ({ inst: song.inst, ...song.tone });
+  // Older drafts and tabs only had a sound name; work out the instrument from it.
+  function normalize(song) {
+    if (!song.tone) song.tone = baseTone();
+    song.tone = { ...baseTone(), ...song.tone };
+    delete song.tone.inst;
+    if (!song.inst) {
+      const snd = song.sound || '';
+      song.inst = /bass/.test(snd) || (song.tuning.length <= 5 && song.tuning[0] < 50) ? 'bass' : /acoustic/.test(snd) ? 'acoustic' : 'electric';
+      if (snd === 'acousticguitarnylon') song.tone.nylon = true;
+      if (snd === 'overdrivenguitar') song.tone.drive = 'crunch';
+      if (snd === 'distortionguitar') song.tone.drive = 'lead';
+    }
+    delete song.sound;
+    return song;
+  }
+
   // Note effects: the key that toggles each, the model field, and how the grid writes it.
   const FX = [
     { k: 'h', p: 'h', label: 'Hammer / pull', title: 'Hammer-on or pull-off to the next note (H)' },
@@ -90,7 +119,7 @@
   }
 
   function blank() {
-    return { title: '', artist: '', tempo: 120, sound: 'acousticguitarsteel', tuning: TUNINGS[0].t.slice(), capo: 0, bars: [{ ts: [4, 4], tempo: null, section: '', beats: fillBeats(WHOLE, 4) }] };
+    return { title: '', artist: '', tempo: 120, inst: 'electric', tone: baseTone(), tuning: STD6[0].t.slice(), capo: 0, bars: [{ ts: [4, 4], tempo: null, section: '', beats: fillBeats(WHOLE, 4) }] };
   }
 
   // ---------- model -> alphaTex ----------
@@ -118,11 +147,10 @@
     return s;
   }
   function toTex(song) {
-    const sound = SOUNDS.find((x) => x.id === song.sound) || SOUNDS[0];
-    const head = [`\\title "${texStr(song.title || 'Untitled')}"`];
+    const head = [window.RBTone ? RBTone.comment(toneOf(song)) : '', `\\title "${texStr(song.title || 'Untitled')}"`].filter(Boolean);
     if (song.artist) head.push(`\\artist "${texStr(song.artist)}"`);
     head.push(`\\tempo ${song.tempo}`);
-    head.push(`\\track ("${texStr(sound.name)}") { instrument ${sound.id} }`);
+    head.push(`\\track ("${texStr(INST[song.inst] || 'Guitar')}") { instrument ${soundOf(song)} }`);
     head.push(`\\tuning (${song.tuning.map(noteName).join(' ')})`);
     if (song.capo) head.push(`\\capo ${song.capo}`);
     head.push('.');
@@ -150,8 +178,13 @@
     const tuning = tun(st).slice();
     const n = tuning.length;
     const prog = track.playbackInfo ? track.playbackInfo.program : 25;
-    const sound = (SOUNDS.find((x) => x.prog.includes(prog)) || (n <= 5 && tuning[0] < 50 ? SOUNDS[5] : SOUNDS[0])).id;
-    const song = { title: score.title || '', artist: score.artist || '', tempo: Math.round(score.tempo) || 120, sound, tuning, capo: st.capo || 0, bars: [] };
+    const tone = baseTone();
+    let inst = 'electric';
+    if (prog === 24 || prog === 25) { inst = 'acoustic'; tone.nylon = prog === 24; }
+    else if ((prog >= 32 && prog <= 39) || (n <= 5 && tuning[0] < 50)) inst = 'bass';
+    else if (prog === 29) tone.drive = 'crunch';
+    else if (prog === 30 || prog === 31) tone.drive = 'lead';
+    const song = { title: score.title || '', artist: score.artist || '', tempo: Math.round(score.tempo) || 120, inst, tone, tuning, capo: st.capo || 0, bars: [] };
     let lastTs = null;
     st.bars.forEach((bar, i) => {
       const mb = score.masterBars[i];
@@ -204,7 +237,10 @@
   }
   function parseTex(tex) {
     const score = readTex(tex);
-    return { ...fromScore(score), score };
+    const out = { ...fromScore(score), score };
+    const t = window.RBTone && RBTone.fromTex(tex);
+    if (t) { out.song.inst = t.inst || out.song.inst; const tone = { ...t }; delete tone.inst; out.song.tone = { ...baseTone(), ...tone }; }
+    return out;
   }
   function parseBytes(bytes) {
     const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(bytes), new alphaTab.Settings());
@@ -303,13 +339,26 @@
     for (let i = 0; i < Math.log2(d) - 2; i++) flags += `<path d="M12 ${2 + i * 4}c3 2 5 4 4 8c-.5-2.5-2-4-4-5z"/>`;
     return `<svg viewBox="0 0 20 22" width="18" height="20" fill="currentColor" aria-hidden="true">${head}${stem}${flags}</svg>`;
   }
+  const ICON = {
+    undo: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+    redo: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>',
+    down: '<svg viewBox="0 0 12 8" width="10" height="7" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1 1l5 5 5-5"/></svg>',
+  };
+  const KNOBS = [
+    { k: 'gain', label: 'Gain', drive: true },
+    { k: 'bass', label: 'Bass' },
+    { k: 'mid', label: 'Middle' },
+    { k: 'treble', label: 'Treble' },
+    { k: 'reverb', label: 'Room' },
+  ];
+  const stringOptions = (m) => { let o = ''; for (let x = 76; x >= 21; x--) o += `<option value="${x}" ${x === m ? 'selected' : ''}>${noteName(x)}</option>`; return o; };
 
   // ---------- the editor ----------
   class Editor {
     constructor(root, opts) {
       this.root = root;
       this.opts = opts;
-      this.song = opts.song || blank();
+      this.song = normalize(opts.song || blank());
       this.mode = opts.mode || 'new';
       this.cur = { b: 0, i: 0, s: 0 };
       this.undoStack = [];
@@ -318,19 +367,27 @@
       this.lastDigit = null;
       this.dirty = false;
       this.hear = localStorage.getItem('rb.ed.hear') !== 'off';
+      this.lastAmp = this.song.tone.drive !== 'clean' ? this.song.tone.drive : 'lead';
       this.draftKey = opts.draftKey;
       this.restoreDraft();
+      if (window.RBTone) RBTone.set(toneOf(this.song));
       this.render();
       this.paint();
       this.makePlayer();
       this.onLeave = (e) => { if (this.dirty) { e.preventDefault(); e.returnValue = ''; } };
       window.addEventListener('beforeunload', this.onLeave);
+      this.onDocDown = (e) => { if (!e.target.closest('.ed-pop-wrap')) this.closePops(); };
+      document.addEventListener('pointerdown', this.onDocDown);
+      // A new tab starts by choosing what it's for.
+      if (this.mode === 'new' && !this.restored) setTimeout(() => this.openInstrument(true), 60);
     }
 
     destroy() {
       window.removeEventListener('beforeunload', this.onLeave);
+      document.removeEventListener('pointerdown', this.onDocDown);
       clearTimeout(this.texTimer);
       clearTimeout(this.draftTimer);
+      clearTimeout(this.tryTimer);
       if (this.dirty) this.writeDraft();
     }
 
@@ -339,8 +396,8 @@
       try {
         const d = JSON.parse(localStorage.getItem(this.draftKey) || 'null');
         // A draft older than the saved tab (saved later on another device) is not brought back.
-        const fresh = !this.opts.updated || d.at > this.opts.updated;
-        if (d && fresh && d.song && d.song.bars && d.song.bars.length && JSON.stringify(d.song) !== JSON.stringify(this.song)) {
+        const fresh = d && (!this.opts.updated || d.at > this.opts.updated);
+        if (fresh && d.song && d.song.bars && d.song.bars.length && JSON.stringify(normalize(d.song)) !== JSON.stringify(this.song)) {
           this.saved = clone(this.song);
           this.song = d.song;
           this.dirty = true;
@@ -355,7 +412,7 @@
 
     render() {
       const s = this.song;
-      const tun = TUNINGS.find((t) => t.t.join() === s.tuning.join());
+      const lost = this.opts.lost && this.opts.lost.length;
       this.root.innerHTML = `
         <div class="ed">
           <header class="ed-head">
@@ -365,56 +422,78 @@
             </div>
             <div class="ed-save">
               <span class="ed-state" data-el="state" aria-live="polite"></span>
-              <button class="btn btn-quiet btn-small" data-act="undo" title="Undo (Ctrl+Z)">Undo</button>
-              <button class="btn btn-quiet btn-small" data-act="redo" title="Redo (Ctrl+Y)">Redo</button>
-              <div class="ed-menu">
-                <button class="btn btn-small" data-act="exportMenu" aria-expanded="false">Download</button>
-                <div class="ed-pop" data-el="exportPop" hidden>
-                  <button data-act="exportGp">Guitar Pro file (.gp)</button>
-                  <button data-act="exportTex">alphaTex text (.tex)</button>
+              <div class="ed-pop-wrap">
+                <button class="btn btn-small btn-quiet" data-pop="more" aria-expanded="false">More ${ICON.down}</button>
+                <div class="ed-pop ed-pop-right ed-pop-list" data-popid="more" hidden>
+                  <button class="ed-item" data-act="saveCopy" data-el="saveCopy" ${this.mode === 'own' ? '' : 'hidden'}>Save a copy</button>
+                  <button class="ed-item" data-act="exportGp">Download as Guitar Pro (.gp)</button>
+                  <button class="ed-item" data-act="exportTex">Download as text (.tex)</button>
                 </div>
               </div>
-              ${this.mode === 'own' ? '<button class="btn btn-small" data-act="saveCopy">Save a copy</button>' : ''}
-              <button class="btn btn-accent btn-small" data-act="save">${this.mode === 'own' ? 'Save' : 'Save to library'}</button>
+              <button class="btn btn-accent btn-small" data-act="save" data-el="saveBtn">${this.mode === 'own' ? 'Save' : 'Save to library'}</button>
             </div>
           </header>
-          ${this.restored ? `<p class="ed-note" data-el="restoredNote">Restored the changes you hadn’t saved (${new Date(this.restored).toLocaleString()}). <button class="linklike" data-act="discardDraft">Discard them</button></p>` : ''}
-          ${this.opts.lost && this.opts.lost.length ? `<p class="ed-note">The editor can’t show ${this.opts.lost.join(', ')} yet, so they were left out. Saving will create a new tab and keep the original as it was.</p>` : ''}
+          ${this.restored ? `<p class="ed-note" data-el="restoredNote">Your unsaved changes from ${new Date(this.restored).toLocaleString()} are back. <button class="linklike" data-act="discardDraft">Discard them</button></p>` : ''}
+          ${lost ? `<p class="ed-note">The editor can’t show ${this.opts.lost.join(', ')} yet, so they were left out. Saving makes a new tab; the original stays as it was.</p>` : ''}
 
-          <div class="ed-song" role="group" aria-label="Song settings">
-            <label class="ed-field"><span>Tempo</span><input type="number" data-el="tempo" min="20" max="400" value="${s.tempo}" inputmode="numeric"></label>
-            <label class="ed-field"><span>Tuning</span><select data-el="tuningPreset">
-              ${TUNINGS.map((t) => `<option value="${t.id}" ${tun && tun.id === t.id ? 'selected' : ''}>${esc(t.name)} (${t.t.map(pitchName).reverse().join(' ')})</option>`).join('')}
-              <option value="custom" ${tun ? '' : 'selected'}>Custom</option>
-            </select></label>
-            <div class="ed-strings" data-el="strings" role="group" aria-label="String tuning"></div>
-            <label class="ed-field"><span>Capo</span><input type="number" data-el="capo" min="0" max="12" value="${s.capo}" inputmode="numeric"></label>
-            <label class="ed-field"><span>Sound</span><select data-el="sound">${SOUNDS.map((x) => `<option value="${x.id}" ${x.id === s.sound ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+          <div class="ed-setup">
+            <button class="ed-inst" data-act="inst" aria-haspopup="dialog">
+              <span class="ed-inst-k">Instrument</span>
+              <span class="ed-inst-v" data-el="instSum"></span>
+              <span class="ed-inst-c">Change</span>
+            </button>
+            <label class="ed-tempo"><span>Tempo</span><input type="number" data-el="tempo" min="20" max="400" value="${s.tempo}" inputmode="numeric"><span>BPM</span></label>
           </div>
 
-          <div class="ed-tools" role="toolbar" aria-label="Note tools">
+          <div class="ed-toolbar" role="toolbar" aria-label="Writing tools">
             <div class="ed-group" role="group" aria-label="Note length">
               ${DURS.map((d) => `<button class="ed-tool ed-dur" data-act="dur" data-v="${d}" title="${DUR_NAME[d]} note" aria-label="${DUR_NAME[d]} note" aria-pressed="false">${noteIcon(d)}</button>`).join('')}
+            </div>
+            <div class="ed-group">
               <button class="ed-tool" data-act="dot" aria-pressed="false" title="Dotted: half as long again (.)">Dot</button>
-              <button class="ed-tool" data-act="triplet" aria-pressed="false" title="Triplet: three in the time of two (T)">Triplet</button>
-              <button class="ed-tool" data-act="rest" title="Clear the beat to a rest (R)">Rest</button>
+              <button class="ed-tool" data-act="triplet" aria-pressed="false" title="Three in the time of two (T)">Triplet</button>
+              <button class="ed-tool" data-act="rest" title="Clear the beat (R)">Rest</button>
             </div>
-            <div class="ed-group" role="group" aria-label="Effects">
-              ${FX.map((f) => `<button class="ed-tool" data-act="fx" data-v="${f.p}" aria-pressed="false" title="${esc(f.title)}">${esc(f.label)}</button>`).join('')}
+            <div class="ed-pop-wrap">
+              <button class="ed-tool ed-menu-btn" data-pop="fx" aria-expanded="false">Effects<span class="ed-count" data-el="fxCount"></span> ${ICON.down}</button>
+              <div class="ed-pop ed-pop-list" data-popid="fx" hidden>
+                ${FX.map((f) => `<button class="ed-item" data-act="fx" data-v="${f.p}" aria-pressed="false"><span data-label>${esc(f.label)}</span><kbd>${f.k.toUpperCase()}</kbd></button>`).join('')}
+              </div>
             </div>
-          </div>
-
-          <div class="ed-bar" role="group" aria-label="This bar">
-            <span class="ed-bar-name" data-el="barName">Bar 1</span>
-            <label class="ed-field ed-ts"><span>Time</span><input type="number" data-el="tsNum" min="1" max="32" inputmode="numeric" aria-label="Beats in the bar"><span class="ed-slash">/</span><select data-el="tsDen" aria-label="Beat length">${[2, 4, 8, 16].map((d) => `<option>${d}</option>`).join('')}</select></label>
-            <label class="ed-field"><span>Section</span><input data-el="section" maxlength="40" placeholder="Verse, chorus…" autocomplete="off"></label>
-            <label class="ed-field" data-el="barTempoField"><span>Tempo change</span><input type="number" data-el="barTempo" min="20" max="400" placeholder="none" inputmode="numeric"></label>
-            <div class="ed-bar-btns">
-              <button class="btn btn-small btn-quiet" data-act="addBar" title="New bar after this one (Ctrl+Enter)">Add bar</button>
-              <button class="btn btn-small btn-quiet" data-act="dupBar" title="Repeat this bar after itself (Ctrl+D)">Duplicate</button>
-              <button class="btn btn-small btn-quiet" data-act="copyBar" title="Ctrl+C">Copy</button>
-              <button class="btn btn-small btn-quiet" data-act="pasteBar" title="Paste over this bar (Ctrl+V)">Paste</button>
-              <button class="btn btn-small btn-quiet" data-act="delBar" title="Ctrl+Shift+Delete">Delete bar</button>
+            <div class="ed-pop-wrap">
+              <button class="ed-tool ed-menu-btn" data-pop="bar" aria-expanded="false"><span data-el="barName">Bar 1</span> ${ICON.down}</button>
+              <div class="ed-pop ed-pop-form" data-popid="bar" hidden>
+                <label class="ed-field"><span>Time signature</span><span class="ed-ts-in"><input type="number" data-el="tsNum" min="1" max="32" inputmode="numeric" aria-label="Beats in the bar"><span class="ed-slash">/</span><select data-el="tsDen" aria-label="Beat length">${[2, 4, 8, 16].map((d) => `<option>${d}</option>`).join('')}</select></span></label>
+                <label class="ed-field"><span>Section name</span><input data-el="section" maxlength="40" placeholder="Verse, chorus…" autocomplete="off"></label>
+                <label class="ed-field" data-el="barTempoField"><span>Tempo from here</span><input type="number" data-el="barTempo" min="20" max="400" placeholder="Same as before" inputmode="numeric"></label>
+                <div class="ed-pop-btns">
+                  <button class="ed-item" data-act="addBar">Add a bar after <kbd>Ctrl Enter</kbd></button>
+                  <button class="ed-item" data-act="dupBar">Duplicate <kbd>Ctrl D</kbd></button>
+                  <button class="ed-item" data-act="copyBar">Copy <kbd>Ctrl C</kbd></button>
+                  <button class="ed-item" data-act="pasteBar">Paste over it <kbd>Ctrl V</kbd></button>
+                  <button class="ed-item ed-danger" data-act="delBar">Delete bar</button>
+                </div>
+              </div>
+            </div>
+            <span class="ed-spacer"></span>
+            <button class="ed-tool ed-icon" data-act="undo" aria-label="Undo" title="Undo (Ctrl+Z)">${ICON.undo}</button>
+            <button class="ed-tool ed-icon" data-act="redo" aria-label="Redo" title="Redo (Ctrl+Y)">${ICON.redo}</button>
+            <div class="ed-pop-wrap">
+              <button class="ed-tool" data-pop="keys" aria-expanded="false">Keys</button>
+              <div class="ed-pop ed-pop-right ed-keys" data-popid="keys" hidden>
+                <dl>
+                  <dt>Arrows</dt><dd>Move. Right at the end adds a beat or a bar.</dd>
+                  <dt>0–9</dt><dd>Fret. Two digits quickly for 10–24.</dd>
+                  <dt>Delete</dt><dd>Remove the note, or the empty beat</dd>
+                  <dt>[ ]</dt><dd>Shorter, longer</dd>
+                  <dt>. T R</dt><dd>Dot, triplet, rest</dd>
+                  <dt>I</dt><dd>Insert a beat</dd>
+                  <dt>Enter</dt><dd>Hear this beat</dd>
+                  <dt>Space</dt><dd>Play from here, or stop</dd>
+                  <dt>Ctrl Z, Ctrl Y</dt><dd>Undo, redo</dd>
+                  <dt>Ctrl S</dt><dd>Save</dd>
+                </dl>
+              </div>
             </div>
           </div>
 
@@ -423,46 +502,34 @@
 
           <div class="ed-board-wrap">
             <div class="ed-board-head">
-              <span class="ed-board-title">Fretboard</span>
-              <span class="hint">Click a fret to put it on the current beat. Click it again to remove it.</span>
+              <span class="ed-label">Fretboard</span>
               <label class="check check-small"><input type="checkbox" data-el="hear" ${this.hear ? 'checked' : ''}><span>Hear notes as I write</span></label>
             </div>
             <div class="ed-board" data-el="board"></div>
           </div>
 
-          <details class="ed-keys">
-            <summary>Keyboard shortcuts</summary>
-            <dl>
-              <dt>Arrow keys</dt><dd>Move between beats and strings. Right on the last beat adds a new beat or bar.</dd>
-              <dt>0–9</dt><dd>Fret number. Type two digits quickly for 10–24.</dd>
-              <dt>Delete, Backspace</dt><dd>Remove the note; on an empty spot, remove the beat.</dd>
-              <dt>[ and ]</dt><dd>Shorter or longer note</dd>
-              <dt>. T R</dt><dd>Dotted, triplet, rest</dd>
-              <dt>H S B V M E X N G L</dt><dd>Hammer/pull, slide, bend, vibrato, palm mute, let ring, dead note, harmonic, ghost, tie</dd>
-              <dt>I</dt><dd>Insert a beat before this one</dd>
-              <dt>Enter</dt><dd>Hear this beat</dd>
-              <dt>Space</dt><dd>Play from here, or stop</dd>
-              <dt>Ctrl+Enter, Ctrl+D</dt><dd>New bar, duplicate bar</dd>
-              <dt>Ctrl+C, Ctrl+V</dt><dd>Copy and paste a bar</dd>
-              <dt>Ctrl+Z, Ctrl+Y</dt><dd>Undo, redo</dd>
-            </dl>
-          </details>
-
           <div class="ed-preview">
-            <div class="ed-preview-head"><span class="ed-board-title">Score</span><span class="hint">Redrawn as you write. Click a beat in the score to jump to it.</span></div>
+            <span class="ed-label">Score</span>
             <div data-el="player"></div>
           </div>
         </div>
-        <dialog class="dlg" data-el="dlg"></dialog>`;
+        <dialog class="dlg dlg-inst" data-el="dlg"></dialog>`;
       this.el = {};
       this.root.querySelectorAll('[data-el]').forEach((n) => { this.el[n.dataset.el] = n; });
-      this.renderStrings();
+      this.paintInstSum();
       this.bind();
     }
 
-    renderStrings() {
-      const opts = (sel) => { let h = ''; for (let m = 76; m >= 21; m--) h += `<option value="${m}" ${m === sel ? 'selected' : ''}>${noteName(m)}</option>`; return h; };
-      this.el.strings.innerHTML = this.song.tuning.map((m, r) => `<select data-row="${r}" aria-label="String ${r + 1}">${opts(m)}</select>`).join('');
+    paintInstSum() {
+      const s = this.song, t = s.tone;
+      const tun = findTuning(s.tuning);
+      const parts = [INST[s.inst]];
+      if (s.inst === 'electric' && s.tuning.length !== 6) parts.push(`${s.tuning.length} strings`);
+      parts.push(tun ? tun.name : s.tuning.map(pitchName).reverse().join(' '));
+      if (s.inst === 'acoustic') parts.push(t.nylon ? 'Nylon strings' : 'Steel strings');
+      if (s.inst === 'electric') parts.push(t.drive === 'clean' ? 'Clean' : `${window.RBTone ? RBTone.AMPS[t.drive].name : t.drive} amp`);
+      if (s.capo) parts.push(`Capo ${s.capo}`);
+      this.el.instSum.textContent = parts.join(' · ');
     }
 
     bind() {
@@ -474,22 +541,6 @@
         const v = Math.max(20, Math.min(400, Math.round(Number(el.tempo.value)) || 120));
         el.tempo.value = v;
         this.edit((s) => { s.tempo = v; });
-      });
-      el.capo.addEventListener('change', () => {
-        const v = Math.max(0, Math.min(12, Math.round(Number(el.capo.value)) || 0));
-        el.capo.value = v;
-        this.edit((s) => { s.capo = v; });
-      });
-      el.sound.addEventListener('change', () => this.edit((s) => { s.sound = el.sound.value; }));
-      el.tuningPreset.addEventListener('change', () => {
-        const t = TUNINGS.find((x) => x.id === el.tuningPreset.value);
-        if (t) this.setTuning(t.t.slice());
-      });
-      el.strings.addEventListener('change', (e) => {
-        const r = Number(e.target.dataset.row);
-        const t = this.song.tuning.slice();
-        t[r] = Number(e.target.value);
-        this.setTuning(t);
       });
       el.tsNum.addEventListener('change', () => this.setTs());
       el.tsDen.addEventListener('change', () => this.setTs());
@@ -520,17 +571,36 @@
         if (n && !n.x && !n.t && n.f === fret) this.clearNote();
         else this.setNote(fret);
       });
-      // Close the download menu when clicking elsewhere.
-      this.root.addEventListener('pointerdown', (e) => {
-        if (!e.target.closest('.ed-menu')) this.toggleExport(false);
+      this.root.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && this.root.querySelector('.ed-pop:not([hidden])')) { e.preventDefault(); this.closePops(); el.sheet.focus({ preventScroll: true }); }
       });
     }
 
+    // ---- small menus ----
+    closePops(except) {
+      this.root.querySelectorAll('.ed-pop').forEach((p) => {
+        if (p === except) return;
+        p.hidden = true;
+        const b = this.root.querySelector(`[data-pop="${p.dataset.popid}"]`);
+        if (b) b.setAttribute('aria-expanded', 'false');
+      });
+    }
+    togglePop(id) {
+      const pop = this.root.querySelector(`[data-popid="${id}"]`);
+      const open = pop.hidden;
+      this.closePops(pop);
+      pop.hidden = !open;
+      this.root.querySelector(`[data-pop="${id}"]`).setAttribute('aria-expanded', String(open));
+    }
+
     onClick(e) {
+      const pb = e.target.closest('[data-pop]');
+      if (pb && this.root.contains(pb)) { this.togglePop(pb.dataset.pop); return; }
       const b = e.target.closest('[data-act]');
-      if (!b || !this.root.contains(b)) return;
+      if (!b || !this.root.contains(b) || b.closest('dialog')) return;
       const a = b.dataset.act;
       const keep = () => this.el.sheet.focus({ preventScroll: true });
+      const close = () => { this.closePops(); keep(); };
       switch (a) {
         case 'undo': this.undo(); break;
         case 'redo': this.redo(); break;
@@ -538,34 +608,138 @@
         case 'dot': this.toggleDot(); keep(); break;
         case 'triplet': this.toggleTriplet(); keep(); break;
         case 'rest': this.rest(); keep(); break;
-        case 'fx': this.toggleFx(b.dataset.v); keep(); break;
-        case 'addBar': this.addBar(); keep(); break;
-        case 'dupBar': this.dupBar(); keep(); break;
-        case 'copyBar': this.copyBar(); keep(); break;
-        case 'pasteBar': this.pasteBar(); keep(); break;
-        case 'delBar': this.delBar(); keep(); break;
+        case 'fx': this.toggleFx(b.dataset.v); close(); break;
+        case 'addBar': this.addBar(); close(); break;
+        case 'dupBar': this.dupBar(); close(); break;
+        case 'copyBar': this.copyBar(); close(); break;
+        case 'pasteBar': this.pasteBar(); close(); break;
+        case 'delBar': this.delBar(); close(); break;
+        case 'inst': this.openInstrument(false); break;
         case 'save': this.save(false); break;
-        case 'saveCopy': this.save(true); break;
-        case 'exportMenu': this.toggleExport(); break;
-        case 'exportGp': this.toggleExport(false); this.exportGp(); break;
-        case 'exportTex': this.toggleExport(false); this.exportTex(); break;
+        case 'saveCopy': this.closePops(); this.save(true); break;
+        case 'exportGp': this.closePops(); this.exportGp(); break;
+        case 'exportTex': this.closePops(); this.exportTex(); break;
         case 'discardDraft':
-          if (this.saved) { this.song = this.saved; this.saved = null; }
+          if (this.saved) { this.song = normalize(this.saved); this.saved = null; }
           this.clearDraft();
           this.dirty = false;
           this.restored = null;
           this.undoStack = []; this.redoStack = [];
+          if (window.RBTone) RBTone.set(toneOf(this.song));
+          this.boardBuilt = null;
           this.render(); this.paint(); this.makePlayer();
           break;
         default:
       }
     }
 
-    toggleExport(force) {
-      const pop = this.el.exportPop;
-      const open = force === undefined ? pop.hidden : force;
-      pop.hidden = !open;
-      this.root.querySelector('[data-act="exportMenu"]').setAttribute('aria-expanded', String(open));
+    // ---- instrument and tone ----
+    openInstrument(first) {
+      const d = this.el.dlg;
+      let custom = false;
+      const draw = () => {
+        const s = this.song, t = s.tone, n = s.tuning.length;
+        const tun = custom ? null : findTuning(s.tuning);
+        const list = TUNINGS[n] || [];
+        const amps = window.RBTone ? RBTone.AMPS : {};
+        const driven = s.inst === 'electric' && t.drive !== 'clean';
+        d.innerHTML = `<form method="dialog" class="dlg-form inst-form">
+          <h2>${first ? 'What are you writing for?' : 'Instrument and sound'}</h2>
+          <div class="inst-pick" role="radiogroup" aria-label="Instrument">
+            ${['acoustic', 'electric'].concat(s.inst === 'bass' ? ['bass'] : []).map((k) => `
+              <button type="button" class="inst-card" role="radio" aria-checked="${s.inst === k}" data-i="inst" data-v="${k}">
+                <b>${INST[k]}</b><span>${k === 'acoustic' ? 'Steel or nylon strings, with the sound of a room' : k === 'electric' ? '6, 7 or 8 strings, clean or through an amp' : 'From the file you opened'}</span>
+              </button>`).join('')}
+          </div>
+          ${s.inst === 'electric' ? `<div class="inst-row"><span class="inst-k">Strings</span><div class="seg" role="group" aria-label="Number of strings">${[6, 7, 8].map((k) => `<button type="button" aria-pressed="${n === k}" data-i="strings" data-v="${k}">${k}</button>`).join('')}</div></div>` : ''}
+          ${s.inst === 'acoustic' ? `<div class="inst-row"><span class="inst-k">Strings</span><div class="seg" role="group" aria-label="String type"><button type="button" aria-pressed="${!t.nylon}" data-i="nylon" data-v="0">Steel</button><button type="button" aria-pressed="${!!t.nylon}" data-i="nylon" data-v="1">Nylon</button></div></div>` : ''}
+          <div class="inst-row"><span class="inst-k">Tuning</span>
+            <select data-i="tuning" aria-label="Tuning">${list.map((x) => `<option value="${x.id}" ${tun && tun.id === x.id ? 'selected' : ''}>${esc(x.name)} (${x.t.map(pitchName).reverse().join(' ')})</option>`).join('')}<option value="custom" ${tun ? '' : 'selected'}>My own tuning</option></select>
+          </div>
+          ${tun ? '' : `<div class="inst-row"><span class="inst-k">Each string</span><div class="ed-strings">${s.tuning.map((m, r) => `<select data-i="string" data-row="${r}" aria-label="String ${r + 1}">${stringOptions(m)}</select>`).join('')}</div></div>`}
+          <div class="inst-row"><span class="inst-k">Capo</span><input type="number" min="0" max="12" value="${s.capo}" data-i="capo" inputmode="numeric" aria-label="Capo fret"></div>
+          ${s.inst === 'electric' ? `
+            <div class="inst-row"><span class="inst-k">Sound</span><div class="seg" role="group" aria-label="Sound"><button type="button" aria-pressed="${!driven}" data-i="drive" data-v="clean">Clean</button><button type="button" aria-pressed="${driven}" data-i="drive" data-v="${this.lastAmp}">Distortion</button></div></div>
+            ${driven ? `<div class="amp-pick" role="radiogroup" aria-label="Amp">${['crunch', 'lead', 'metal'].map((k) => `<button type="button" class="amp-card" role="radio" aria-checked="${t.drive === k}" data-i="drive" data-v="${k}"><b>${amps[k].name}</b><span>${esc(amps[k].about)}</span></button>`).join('')}</div>` : ''}` : ''}
+          <div class="knobs">
+            ${KNOBS.filter((k) => !k.drive || driven).map((k) => `<label class="knob"><span>${k.label}</span><input type="range" min="0" max="10" step="1" value="${t[k.k]}" data-knob="${k.k}"><output>${t[k.k]}</output></label>`).join('')}
+          </div>
+          <div class="row-btns">
+            <button class="btn btn-accent" value="ok">${first ? 'Start writing' : 'Done'}</button>
+            <button type="button" class="btn" data-i="try">Hear it</button>
+          </div>
+        </form>`;
+      };
+      const change = (fn) => {
+        this.edit(fn);
+        if (window.RBTone) RBTone.set(toneOf(this.song));
+        this.paintInstSum();
+        draw();
+      };
+      d.onclick = (e) => {
+        const b = e.target.closest('[data-i]');
+        if (!b || b.tagName === 'SELECT' || b.tagName === 'INPUT') return;
+        const v = b.dataset.v;
+        switch (b.dataset.i) {
+          case 'inst': if (v !== this.song.inst) { custom = false; this.setInstrument(v); draw(); } break;
+          case 'strings': if (Number(v) !== this.song.tuning.length) { custom = false; this.setTuning(TUNINGS[v][0].t.slice()); draw(); } break;
+          case 'nylon': change((s) => { s.tone.nylon = v === '1'; }); break;
+          case 'drive': if (v !== 'clean') this.lastAmp = v; change((s) => { s.tone.drive = v; }); this.tryTone(); break;
+          case 'try': this.tryTone(); break;
+          default:
+        }
+      };
+      d.onchange = (e) => {
+        const x = e.target;
+        if (x.dataset.i === 'tuning') {
+          if (x.value === 'custom') { custom = true; draw(); return; }
+          const t = (TUNINGS[this.song.tuning.length] || []).find((y) => y.id === x.value);
+          if (t) { custom = false; this.setTuning(t.t.slice()); draw(); }
+        } else if (x.dataset.i === 'string') {
+          const t = this.song.tuning.slice();
+          t[Number(x.dataset.row)] = Number(x.value);
+          this.setTuning(t);
+          draw();
+        } else if (x.dataset.i === 'capo') {
+          const v = Math.max(0, Math.min(12, Math.round(Number(x.value)) || 0));
+          change((s) => { s.capo = v; });
+        } else if (x.dataset.knob) {
+          this.tryTone();
+        }
+      };
+      d.oninput = (e) => {
+        const x = e.target;
+        if (!x.dataset.knob) return;
+        this.song.tone[x.dataset.knob] = Number(x.value);
+        x.nextElementSibling.textContent = x.value;
+        if (window.RBTone) RBTone.set(toneOf(this.song));
+        this.touched();
+      };
+      d.onclose = () => { this.el.sheet.focus({ preventScroll: true }); };
+      draw();
+      d.showModal();
+    }
+    setInstrument(inst) {
+      const n = this.song.tuning.length;
+      this.edit((s) => {
+        s.inst = inst;
+        if (inst === 'acoustic') s.tone.reverb = Math.max(s.tone.reverb, 3);
+      });
+      // Acoustic guitars here have six strings.
+      if (inst === 'acoustic' && n !== 6) this.setTuning(STD6[0].t.slice());
+      if (window.RBTone) RBTone.set(toneOf(this.song));
+      this.paintInstSum();
+    }
+    // A short power-chord riff through the current sound.
+    tryTone() {
+      clearTimeout(this.tryTimer);
+      this.tryTimer = setTimeout(() => {
+        const s = this.song, n = s.tuning.length, base = s.tuning[n - 1] + (s.capo || 0);
+        const chord = (f) => [base + f, base + f + 7, base + f + 12].slice(0, Math.min(3, n));
+        Pluck.play(chord(0));
+        setTimeout(() => Pluck.play(chord(3)), 380);
+        setTimeout(() => Pluck.play(chord(5)), 760);
+      }, 120);
     }
 
     // ---- editing ----
@@ -589,33 +763,28 @@
       clearTimeout(this.draftTimer);
       this.draftTimer = setTimeout(() => this.writeDraft(), 400);
     }
+    restoreFrom(json) {
+      const o = JSON.parse(json);
+      // The title and artist have their own undo in the text boxes; leave them as typed.
+      o.song.title = this.song.title; o.song.artist = this.song.artist;
+      this.song = o.song; this.cur = o.cur;
+      this.el.tempo.value = this.song.tempo;
+      if (window.RBTone) RBTone.set(toneOf(this.song));
+      this.paintInstSum();
+      this.clampCursor();
+      this.touched(true);
+    }
     undo() {
       const prev = this.undoStack.pop();
       if (!prev) return;
       this.redoStack.push(JSON.stringify({ song: this.song, cur: this.cur }));
-      const o = JSON.parse(prev);
-      // The title and artist have their own undo in the text boxes; leave them as typed.
-      o.song.title = this.song.title; o.song.artist = this.song.artist;
-      this.song = o.song; this.cur = o.cur;
-      this.afterHistory();
+      this.restoreFrom(prev);
     }
     redo() {
       const next = this.redoStack.pop();
       if (!next) return;
       this.undoStack.push(JSON.stringify({ song: this.song, cur: this.cur }));
-      const o = JSON.parse(next);
-      o.song.title = this.song.title; o.song.artist = this.song.artist;
-      this.song = o.song; this.cur = o.cur;
-      this.afterHistory();
-    }
-    afterHistory() {
-      const s = this.song, el = this.el;
-      el.title.value = s.title; el.artist.value = s.artist; el.tempo.value = s.tempo; el.capo.value = s.capo; el.sound.value = s.sound;
-      const tun = TUNINGS.find((t) => t.t.join() === s.tuning.join());
-      el.tuningPreset.value = tun ? tun.id : 'custom';
-      this.renderStrings();
-      this.clampCursor();
-      this.touched(true);
+      this.restoreFrom(next);
     }
 
     clampCursor() {
@@ -627,18 +796,15 @@
     curBar() { return this.song.bars[this.cur.b]; }
     curBeat() { return this.curBar().beats[this.cur.i]; }
 
+    // Strings are counted from the top, so a 7th string is added below and the others keep their notes.
     setTuning(t) {
-      const n = t.length, lost = this.song.bars.some((b) => b.beats.some((bt) => Object.keys(bt.notes).some((r) => Number(r) >= n)));
+      const n = t.length;
+      const lost = this.song.bars.some((b) => b.beats.some((bt) => Object.keys(bt.notes).some((r) => Number(r) >= n)));
       this.edit((s) => {
         s.tuning = t;
         for (const b of s.bars) for (const bt of b.beats) for (const r of Object.keys(bt.notes)) if (Number(r) >= n) delete bt.notes[r];
-        if (n <= 5 && t[0] < 50 && s.sound !== 'electricbassfinger') s.sound = 'electricbassfinger';
-        else if (n > 5 && s.sound === 'electricbassfinger') s.sound = 'acousticguitarsteel';
       });
-      this.el.sound.value = this.song.sound;
-      const tun = TUNINGS.find((x) => x.t.join() === t.join());
-      this.el.tuningPreset.value = tun ? tun.id : 'custom';
-      this.renderStrings();
+      this.paintInstSum();
       if (lost) this.say('Notes on strings that are no longer there were removed. Undo brings them back.');
     }
 
@@ -674,13 +840,7 @@
       this.lastDigit = { ...c, t: now };
       this.setNote(d);
     }
-    setDur(d) {
-      this.edit(() => {
-        const bt = this.curBeat();
-        bt.d = d;
-        if (d === 32 && bt.dots === 2) bt.dots = 1;
-      });
-    }
+    setDur(d) { this.edit(() => { this.curBeat().d = d; }); }
     stepDur(dir) {
       const k = DURS.indexOf(this.curBeat().d);
       const next = DURS[Math.max(0, Math.min(DURS.length - 1, k + dir))];
@@ -756,10 +916,7 @@
       this.lastDigit = null;
       this.cursorMoved();
     }
-    insertBeat() {
-      const c = this.cur;
-      this.edit(() => { this.curBar().beats.splice(c.i, 0, emptyBeat(this.curBeat().d)); });
-    }
+    insertBeat() { this.edit(() => { this.curBar().beats.splice(this.cur.i, 0, emptyBeat(this.curBeat().d)); }); }
     removeBeat() {
       const bar = this.curBar();
       if (bar.beats.length <= 1) return;
@@ -812,7 +969,6 @@
       if (!this.clip) { this.say('Copy a bar first.'); return; }
       const beats = clone(this.clip);
       this.edit(() => { this.curBar().beats = beats; this.cur.i = 0; });
-      this.say(`Pasted into bar ${this.cur.b + 1}.`);
     }
     delBar() {
       const c = this.cur;
@@ -821,7 +977,6 @@
         const gone = s.bars.splice(c.b, 1)[0];
         // Keep the time signature if the deleted bar was the one that set it.
         if (gone.ts && s.bars[c.b] && !s.bars[c.b].ts) s.bars[c.b].ts = gone.ts;
-        if (c.b === 0 && !s.bars[0].ts) s.bars[0].ts = tsAt({ bars: [gone] }, 0);
         if (c.b >= s.bars.length) c.b = s.bars.length - 1;
         c.i = 0;
       });
@@ -866,7 +1021,6 @@
         case 'ArrowDown': done(); if (this.cur.s < this.song.tuning.length - 1) { this.cur.s++; this.lastDigit = null; this.cursorMoved(); } return;
         case 'Home': done(); this.cur.i = 0; this.cursorMoved(); return;
         case 'End': done(); this.cur.i = this.curBar().beats.length - 1; this.cursorMoved(); return;
-        case 'Tab': return;
         case 'Delete': case 'Backspace': done(); if (!this.clearNote()) this.removeBeat(); return;
         case '[': case '-': done(); this.stepDur(1); return;
         case ']': case '+': case '=': done(); this.stepDur(-1); return;
@@ -901,7 +1055,7 @@
             const note = bt.notes[r];
             const txt = note ? cellText(note, last[r]) : '';
             if (note && !note.x) last[r] = note.t ? last[r] : note.f;
-            cells.push(`<span class="ec${note ? ' has' : ''}" data-b="${b}" data-i="${i}" data-s="${r}">${txt ? `<b>${esc(txt)}</b>` : ''}</span>`);
+            cells.push(`<span class="ec" data-b="${b}" data-i="${i}" data-s="${r}">${txt ? `<b>${esc(txt)}</b>` : ''}</span>`);
           }
           const notes = Object.values(bt.notes);
           const pm = notes.length && notes.every((x) => x.pm), lr = notes.length && notes.every((x) => x.lr);
@@ -934,7 +1088,7 @@
         cell.classList.add('is-cur');
         if (!fromPaint || document.activeElement === sheet) {
           const r = cell.getBoundingClientRect(), sr = sheet.getBoundingClientRect();
-          if (r.top < sr.top || r.bottom > sr.bottom) cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          if (r.top < sr.top || r.bottom > sr.bottom || r.left < sr.left || r.right > sr.right) cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
       }
       this.paintTools();
@@ -947,14 +1101,16 @@
       this.root.querySelectorAll('[data-act="dur"]').forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.v) === bt.d)));
       this.root.querySelector('[data-act="dot"]').setAttribute('aria-pressed', String(!!bt.dots));
       this.root.querySelector('[data-act="triplet"]').setAttribute('aria-pressed', String(!!bt.tu));
+      let on = 0;
       this.root.querySelectorAll('[data-act="fx"]').forEach((x) => {
         const p = x.dataset.v;
-        const on = BEAT_FX.includes(p) ? notes.length > 0 && notes.every((y) => y[p]) : !!(n && n[p]);
-        x.setAttribute('aria-pressed', String(on));
-        if (p === 'b') x.textContent = n && n.b === 2 ? 'Half bend' : 'Bend';
+        const pressed = BEAT_FX.includes(p) ? notes.length > 0 && notes.every((y) => y[p]) : !!(n && n[p]);
+        if (pressed) on++;
+        x.setAttribute('aria-pressed', String(pressed));
+        if (p === 'b') x.querySelector('[data-label]').textContent = n && n.b === 2 ? 'Half bend' : 'Bend';
       });
-      const bar = this.curBar(), ts = tsAt(this.song, this.cur.b);
-      const el = this.el;
+      this.el.fxCount.textContent = on ? ` · ${on}` : '';
+      const bar = this.curBar(), ts = tsAt(this.song, this.cur.b), el = this.el;
       el.barName.textContent = `Bar ${this.cur.b + 1}`;
       if (document.activeElement !== el.tsNum) el.tsNum.value = ts[0];
       el.tsDen.value = String(ts[1]);
@@ -967,25 +1123,28 @@
 
     paintBoard() {
       const s = this.song, n = s.tuning.length, bt = this.curBeat();
-      const frets = MAX_FRET;
       const marks = [3, 5, 7, 9, 15, 17, 19, 21];
-      if (!this.boardBuilt || this.boardBuilt !== `${s.tuning.join()}|${s.capo}`) {
+      const key = `${s.tuning.join()}|${s.capo}`;
+      if (this.boardBuilt !== key) {
+        const mid = (n - 1) / 2;
         let h = '<div class="fb-nums"><span></span>';
-        for (let f = 0; f <= frets; f++) h += `<span class="${marks.includes(f) || f === 12 || f === 24 ? 'm' : ''}">${f}</span>`;
+        for (let f = 0; f <= MAX_FRET; f++) h += `<span class="${marks.includes(f) || f === 12 || f === 24 ? 'm' : ''}">${f}</span>`;
         h += '</div>';
         for (let r = 0; r < n; r++) {
           h += `<div class="fb-row" style="--w:${(1 + (r / Math.max(1, n - 1)) * 1.6).toFixed(2)}px"><span class="fb-name">${pitchName(s.tuning[r])}</span>`;
-          for (let f = 0; f <= frets; f++) {
-            const inlay = (marks.includes(f) && r === Math.floor(n / 2)) || ((f === 12 || f === 24) && (r === Math.floor(n / 2) - 1 || r === Math.floor(n / 2) + 1 - (n % 2 ? 0 : 0)));
-            h += `<button type="button" class="fb-f${f === 0 ? ' open' : ''}${inlay ? ' inlay' : ''}" data-r="${r}" data-f="${f}" aria-label="${pitchName(s.tuning[r])} string, ${f === 0 ? 'open' : `fret ${f}`}"><i></i></button>`;
+          for (let f = 0; f <= MAX_FRET; f++) {
+            const single = marks.includes(f) && r === Math.round(mid);
+            const double = (f === 12 || f === 24) && (r === Math.round(mid) - 1 || r === Math.round(mid) + 1);
+            h += `<button type="button" class="fb-f${f === 0 ? ' open' : ''}${single || double ? ' inlay' : ''}" data-r="${r}" data-f="${f}" aria-label="${pitchName(s.tuning[r])} string, ${f === 0 ? 'open' : `fret ${f}`}"><i></i></button>`;
           }
           h += '</div>';
         }
         this.el.board.innerHTML = h;
-        this.boardBuilt = `${s.tuning.join()}|${s.capo}`;
+        this.boardBuilt = key;
       }
       this.el.board.querySelectorAll('.on, .row-cur').forEach((x) => x.classList.remove('on', 'row-cur'));
-      this.el.board.querySelectorAll('.fb-row')[this.cur.s]?.classList.add('row-cur');
+      const rowEl = this.el.board.querySelectorAll('.fb-row')[this.cur.s];
+      if (rowEl) rowEl.classList.add('row-cur');
       Object.entries(bt.notes).forEach(([r, note]) => {
         if (note.x) return;
         const f = note.t ? this.prevFret(this.cur.b, this.cur.i, Number(r)) : note.f;
@@ -996,19 +1155,15 @@
 
     paintStatus() {
       const c = this.cur, s = this.song, f = fillOf(s, c.b);
-      const bt = this.curBeat(), n = bt.notes[c.s];
-      const str = `${pitchName(s.tuning[c.s])} string`;
-      const what = n ? (n.x ? 'dead note' : n.t ? 'tied note' : `fret ${n.f}`) : 'empty';
-      let fill = '';
-      if (f.state === 'short') fill = ` · Bar is ${durText(f.want - f.have)} short`;
-      if (f.state === 'over') fill = ` · Bar is ${durText(f.have - f.want)} too long`;
-      this.el.status.textContent = `Bar ${c.b + 1} of ${s.bars.length} · beat ${c.i + 1} · ${str} · ${what} · ${DUR_NAME[bt.d].toLowerCase()}${bt.dots ? ', dotted' : ''}${bt.tu ? ', triplet' : ''}${fill}`;
+      let txt = `Bar ${c.b + 1} of ${s.bars.length} · beat ${c.i + 1} · ${pitchName(s.tuning[c.s])} string`;
+      if (f.state === 'short') txt += ` · this bar is ${durText(f.want - f.have)} short`;
+      if (f.state === 'over') txt += ` · this bar is ${durText(f.have - f.want)} too long`;
+      this.el.status.textContent = txt;
       this.el.status.classList.toggle('is-warn', f.state === 'over');
     }
 
     paintState() {
-      const st = this.el.state;
-      st.textContent = this.dirty ? 'Not saved yet' : (this.mode === 'own' ? 'Saved' : '');
+      this.el.state.textContent = this.dirty ? 'Not saved' : (this.mode === 'own' ? 'Saved' : '');
       this.root.querySelector('[data-act="undo"]').disabled = !this.undoStack.length;
       this.root.querySelector('[data-act="redo"]').disabled = !this.redoStack.length;
     }
@@ -1038,42 +1193,43 @@
       const col = sheet.querySelector(`.ebt[data-b="${beat.voice.bar.index}"][data-i="${beat.index}"]`);
       if (col) col.classList.add('is-play');
     }
+    // Brings the player up to date with the grid, then runs fn.
+    synced(fn) {
+      const p = this.player;
+      const tex = toTex(this.song);
+      if (p.item.tex === tex) { fn(); return; }
+      clearTimeout(this.texTimer);
+      const once = () => { p.api.midiLoaded.off(once); setTimeout(fn, 30); };
+      p.api.midiLoaded.on(once);
+      p.setTex(tex);
+    }
     playFromCursor() {
       const p = this.player;
       if (!p || !p.ready || !p.api) { this.say('The sound is still loading.'); return; }
       if (p.playing) { p.api.pause(); return; }
-      // Bring the preview up to date first, then start from the beat under the cursor.
-      clearTimeout(this.texTimer);
-      const tex = toTex(this.song);
-      const start = () => {
-        const score = p.api.score;
-        const mb = score && score.masterBars[this.cur.b];
+      this.synced(() => {
+        const mb = p.api.score && p.api.score.masterBars[this.cur.b];
         if (mb) {
           let t = mb.start;
           for (let i = 0; i < this.cur.i; i++) t += beatTicks(this.curBar().beats[i]);
           p.api.tickPosition = t;
         }
         p.api.play();
-      };
-      if (p.item.tex !== tex) {
-        const once = () => { p.api.midiLoaded.off(once); setTimeout(start, 30); };
-        p.api.midiLoaded.on(once);
-        p.setTex(tex);
-      } else start();
+      });
     }
 
     // ---- saving and export ----
     async save(asCopy) {
       const s = this.song;
       if (!s.title.trim()) { this.el.title.focus(); this.say('Give the song a title first.'); return; }
-      const direct = this.mode === 'own' && !asCopy;
-      if (direct) return this.doSave({ asCopy: false });
+      if (this.mode === 'own' && !asCopy) { this.doSave({ asCopy: false }); return; }
       const d = this.el.dlg;
+      d.onclick = null; d.onchange = null; d.oninput = null; d.onclose = null;
       d.innerHTML = `<form method="dialog" class="dlg-form">
         <h2>${asCopy ? 'Save a copy' : 'Save to your library'}</h2>
-        <p class="hint">${this.opts.signedIn ? 'It stays private: only you can open it, on any device you sign in on.' : 'It stays private, in this browser. Sign in to keep it on every device.'}</p>
-        <label class="field"><span>Genre <em>(sets the mood of its page)</em></span><select data-el="dGenre">${this.opts.genreOptions || ''}</select></label>
-        <label class="check"><input type="checkbox" data-el="dRights" required><span>I have the right to use this music for my own practice. I understand tabs are private and I’m responsible for what I add (see the <a href="terms.html" target="_blank">terms</a>).</span></label>
+        <p class="hint">${this.opts.signedIn ? 'Only you can open it, on any device you sign in on.' : 'It’s kept private in this browser. Sign in to have it on every device.'}</p>
+        <label class="field"><span>Genre <em>(sets the look of its page)</em></span><select data-el="dGenre">${this.opts.genreOptions || ''}</select></label>
+        <label class="check"><input type="checkbox" data-el="dRights" required><span>I have the right to use this music for my own practice and I’m responsible for what I add (see the <a href="terms.html" target="_blank">terms</a>).</span></label>
         <p class="form-error" data-el="dErr" role="alert"></p>
         <div class="row-btns"><button class="btn btn-accent" value="ok">Save</button><button class="btn btn-quiet" value="cancel" formnovalidate>Cancel</button></div>
       </form>`;
@@ -1101,9 +1257,8 @@
         if (saved && saved.draftKey) this.draftKey = saved.draftKey;
         if (this.mode !== 'own') {
           this.mode = 'own';
-          const bar = this.root.querySelector('.ed-save');
-          bar.querySelector('[data-act="save"]').textContent = 'Save';
-          if (!bar.querySelector('[data-act="saveCopy"]')) bar.querySelector('[data-act="save"]').insertAdjacentHTML('beforebegin', '<button class="btn btn-small" data-act="saveCopy">Save a copy</button>');
+          this.el.saveBtn.textContent = 'Save';
+          this.el.saveCopy.hidden = false;
         }
         this.paintState();
         this.say('Saved to your library.');
@@ -1126,19 +1281,18 @@
     exportGp() {
       const p = this.player;
       if (!p || !p.api || !p.api.score) { this.say('The score is still loading.'); return; }
-      const go = () => {
+      this.synced(() => {
+        const score = p.api.score, track = score.tracks[0];
+        // The player uses a clean guitar into the amp; the file should name the real sound.
+        const prog = track.playbackInfo.program;
+        const PROGS = { acousticguitarnylon: 24, acousticguitarsteel: 25, electricguitarclean: 27, overdrivenguitar: 29, distortionguitar: 30, electricbassfinger: 33 };
+        track.playbackInfo.program = PROGS[soundOf(this.song)] || prog;
         try {
-          const data = new alphaTab.exporter.Gp7Exporter().export(p.api.score, p.api.settings);
+          const data = new alphaTab.exporter.Gp7Exporter().export(score, p.api.settings);
           this.download(data, this.fileName('gp'), 'application/octet-stream');
         } catch (e) { this.say('Couldn’t make the Guitar Pro file.'); }
-      };
-      const tex = toTex(this.song);
-      if (p.item.tex !== tex) {
-        clearTimeout(this.texTimer);
-        const once = () => { p.api.scoreLoaded.off(once); setTimeout(go, 0); };
-        p.api.scoreLoaded.on(once);
-        p.setTex(tex);
-      } else go();
+        track.playbackInfo.program = prog;
+      });
     }
   }
 
@@ -1147,3 +1301,4 @@
     blank, toTex, parseTex, parseBytes, fromScore, lossless, fillOf, beatTicks, TUNINGS,
   };
 })();
+

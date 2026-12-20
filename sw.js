@@ -1,11 +1,11 @@
 // Offline copy of the site itself. Tabs live in IndexedDB or the account, not here.
 // Change CACHE after editing any file listed below so browsers fetch the new versions.
-const CACHE = 'riffbook-28';
+const CACHE = 'riffbook-29';
 const FILES = [
-  './', 'index.html', 'styles.css?v=28', 'manifest.webmanifest', 'icons/mark.svg',
+  './', 'index.html', 'styles.css?v=29', 'manifest.webmanifest', 'icons/mark.svg',
   'privacy.html', 'terms.html', 'copyright.html', 'credits.html', 'legal.js',
   'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2',
-  'js/config.js?v=28', 'js/cloud.js?v=28', 'js/store.js?v=28', 'js/songs.js?v=28', 'js/lessons.js?v=28', 'js/mode.js?v=28', 'js/texttab.js?v=28', 'js/cover.js?v=28', 'js/player.js?v=28', 'js/editor.js?v=28', 'js/app.js?v=28',
+  'js/config.js?v=29', 'js/cloud.js?v=29', 'js/store.js?v=29', 'js/songs.js?v=29', 'js/lessons.js?v=29', 'js/mode.js?v=29', 'js/texttab.js?v=29', 'js/cover.js?v=29', 'js/tone.js?v=29', 'js/player.js?v=29', 'js/editor.js?v=29', 'js/app.js?v=29',
   'vendor/alphatab/alphaTab.min.js', 'vendor/alphatab/font/Bravura.woff2', 'vendor/alphatab/font/Bravura.woff',
   'vendor/alphatab/soundfont/sonivox.sf2',
 ];

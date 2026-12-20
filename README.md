@@ -12,7 +12,8 @@ A tab player for practice that runs in the browser. Open Guitar Pro, MusicXML or
   - Note lengths from whole to thirty-second, dots and triplets. Hammer-on/pull-off, slide, bend (whole or half step), vibrato, palm mute, let ring, dead notes, harmonics, ghost notes and ties.
   - Per-bar time signatures, section names and tempo changes. Add, duplicate, copy, paste and delete bars. Undo and redo.
   - Each bar shows when it is too short (click the striped gap to fill it with rests) or too long.
-  - Tuning presets for 6, 7 and 8 strings and bass, or tune each string yourself; capo; choice of sound.
+  - Instrument: acoustic guitar (steel or nylon, with room sound) or electric guitar (6, 7 or 8 strings, clean or through a Crunch, Lead or Metal amp with gain, bass, middle, treble and room controls). Tuning presets per string count or your own tuning; capo.
+  - The tone is worked out in the browser (`js/tone.js`): the synth plays a clean guitar into an amp curve, tone stack and speaker cabinet. It's saved with the tab as a comment line, so the tab page plays it the same way.
   - Hear each note as you write it; Space plays from the cursor and the grid follows the playback.
   - Unsaved work is kept in the browser and comes back after a reload. Download as Guitar Pro (`.gp`) or alphaTex.
   - Guitar Pro and other files open as an editable copy; parts the editor can't show yet (other instruments, second voices, grace notes, repeat signs) are listed first, and the original is never overwritten.
@@ -54,6 +55,7 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 | `js/mode.js` | Applies dark mode before the first paint |
 | `js/player.js` | Player, looping, speed trainer, YouTube sync |
 | `js/editor.js` | Tab editor: the grid, fretboard, alphaTex writer and reader |
+| `js/tone.js` | Amp, speaker cabinet and room for the guitar sound |
 | `js/texttab.js` | Plain-text tab to alphaTex |
 | `js/store.js` | Browser storage and practice time |
 | `js/cloud.js` | Supabase sign-in, tabs, files, reports |
