@@ -168,7 +168,9 @@
         const x = 0;
         const z = -(near * 120 + far * 80);
         const rx = -s * (near * 40 + far * 10);
-        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg)`;
+        // ...and turn slightly toward the left edge of the screen.
+        const ry = -(near * 9 + far * 3);
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg)`;
         el.style.opacity = String(Math.max(0, Math.min(1, 2.8 - a)).toFixed(3));
         el.style.setProperty('--shade', Math.min(0.6, a * 0.2).toFixed(3));
         el.style.zIndex = String(100 - Math.round(a * 10));
