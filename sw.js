@@ -1,11 +1,11 @@
 // Offline copy of the site itself. Tabs live in IndexedDB or the account, not here.
 // Change CACHE after editing any file listed below so browsers fetch the new versions.
-const CACHE = 'riffbook-11';
+const CACHE = 'riffbook-15';
 const FILES = [
-  './', 'index.html', 'styles.css?v=11', 'manifest.webmanifest', 'icons/mark.svg',
+  './', 'index.html', 'styles.css?v=15', 'manifest.webmanifest', 'icons/mark.svg',
   'privacy.html', 'terms.html', 'copyright.html', 'credits.html', 'legal.js',
   'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2',
-  'js/config.js?v=11', 'js/cloud.js?v=11', 'js/store.js?v=11', 'js/songs.js?v=11', 'js/texttab.js?v=11', 'js/cover.js?v=11', 'js/player.js?v=11', 'js/app.js?v=11',
+  'js/config.js?v=15', 'js/cloud.js?v=15', 'js/store.js?v=15', 'js/songs.js?v=15', 'js/lessons.js?v=15', 'js/mode.js?v=15', 'js/texttab.js?v=15', 'js/cover.js?v=15', 'js/player.js?v=15', 'js/app.js?v=15',
   'vendor/alphatab/alphaTab.min.js', 'vendor/alphatab/font/Bravura.woff2', 'vendor/alphatab/font/Bravura.woff',
   'vendor/alphatab/soundfont/sonivox.sf2',
 ];
@@ -16,16 +16,19 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
+// Pages, scripts and styles: network first, so returning visitors get the newest version; the cache is the offline fallback.
+// Fonts, the sound font and icons rarely change: cache first.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // accounts and YouTube go straight to the network
-  e.respondWith(
-    caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
-      if (res.ok && res.type === 'basic') {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy));
-      }
-      return res;
-    }))
-  );
+  const store = (res) => {
+    if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+    return res;
+  };
+  const fresh = e.request.mode === 'navigate' || /\.(html|js|css|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/');
+  if (fresh) {
+    e.respondWith(fetch(e.request).then(store).catch(() => caches.match(e.request, { ignoreSearch: e.request.mode === 'navigate' }).then((hit) => hit || caches.match('index.html'))));
+  } else {
+    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then(store)));
+  }
 });

@@ -31,6 +31,7 @@ create table if not exists public.tabs (
     and coalesce(palette->>'base', '') ~ '^#[0-9a-fA-F]{6}$'
     and (palette->>'accent' is null or palette->>'accent' ~ '^#[0-9a-fA-F]{6}$')
   )),
+  genre text check (genre is null or genre in ('blackmetal','doom','metal','punk','rock','indie','blues','jazz','folk','classical','pop','other')),
   youtube jsonb check (youtube is null or (jsonb_typeof(youtube) = 'object' and pg_column_size(youtube) < 20000)),
   is_public boolean not null default false,
   rights text check (rights is null or rights in ('own', 'pd', 'permission')),

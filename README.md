@@ -9,11 +9,14 @@ A tab player for practice that runs in the browser. Open Guitar Pro, MusicXML or
 - **Player:** tab, notation or both; speed 25–150 %; loop a section by dragging across bars; speed trainer that adds a few percent each loop; metronome and count-in; track picker and mute for multi-track files; three sizes.
 - **Adding tabs:** upload `.gp`, `.gp3`–`.gp5`, `.gpx`, MusicXML (`.xml`, `.musicxml`, `.mxl`), Capella (`.capx`) or alphaTex (`.tex`) up to 5 MB, or paste a plain-text tab. Text tabs carry no rhythm, so note lengths are guessed from the spacing; tuning is read from the string names (`D|` on the low string becomes drop D).
 - **Covers:** each tab is a record. Pick an image or a plain colour for its sleeve; the tab's page takes its colours from the cover (dark covers give a dark page), and the record spins while the tab plays. Images are cropped and re-saved in the browser, so camera data such as location is never stored.
+- **Library:** your songs as a crate of records on the left; the selected one fills the right side. Each tab can have a genre (black metal/DSBM, doom, metal, punk, rock, indie, blues, jazz, folk, classical, pop, other). The genre sets the page's mood: its colours when there is no cover, the heading type, film grain for the darker genres, and how fast the record turns.
+- **Lectern:** lessons written for the site (`js/lessons.js` plus the exercises in `js/songs.js`), filtered by level (beginner, intermediate, advanced), category (warm-up, technique, scales, chords, rhythm, theory) and search. Each lesson is an explanation and an exercise to play along with.
+- **Dark mode:** Auto (follows the system), Light or Dark, from the button in the header. Dark mode also darkens the score sheet. `js/mode.js` applies it before the page is drawn.
 - **Private by default:** every tab is private. Signed-in users can make a tab public only by saying why they may share it (own song, public domain, permission). Private tabs are never listed or searchable and have no share links.
 - **YouTube:** paste a link to play the video next to the tab through YouTube's embedded player (privacy-enhanced `youtube-nocookie.com`). Sync by tapping the first beat of each bar while the video plays; **Video sound** then makes the tab follow the video. Nothing is ever downloaded from YouTube.
 - **Accounts (optional):** email and password, optional Google, password reset, download my data, delete my account. Tabs, videos, sync points and practice time sync across devices. Tabs saved in the browser before signing in can be moved into the account.
 - **Legal pages:** `privacy.html`, `terms.html`, `copyright.html` (takedowns, with a Report button on public tabs), `credits.html`.
-- **Starter songs:** two public-domain melodies and four exercises written for the site (`js/songs.js`).
+- **Starter songs:** two public-domain melodies in the library; 17 lessons and exercises in Lectern.
 
 ## Run it locally
 
@@ -38,7 +41,9 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 | --- | --- |
 | `index.html`, `styles.css` | The page and its design |
 | `js/app.js` | Screens and routing |
-| `js/cover.js` | Cover images, colours taken from them, the spinning record |
+| `js/cover.js` | Cover images, colours taken from them, genres and moods, dark mode, the spinning record |
+| `js/lessons.js` | Lectern lessons |
+| `js/mode.js` | Applies dark mode before the first paint |
 | `js/player.js` | Player, looping, speed trainer, YouTube sync |
 | `js/texttab.js` | Plain-text tab to alphaTex |
 | `js/store.js` | Browser storage and practice time |

@@ -80,11 +80,42 @@
   }
   const validImage = (s) => (typeof s === 'string' && s.length < 400000 && DATA_IMG.test(s) ? s : null);
 
+  // ---------- genres ----------
+  // Each genre has a mood (type width and weight, texture, record speed) and colours used when a tab has no cover.
+  const GENRES = {
+    blackmetal: { label: 'Black metal / DSBM', mood: 'abyss', palette: { base: '#0e0e0e', accent: '#d9d3c7' } },
+    doom: { label: 'Doom / Sludge', mood: 'abyss', palette: { base: '#1d1813', accent: '#c07a2c' } },
+    metal: { label: 'Metal', mood: 'heavy', palette: { base: '#151515', accent: '#d01c2a' } },
+    punk: { label: 'Punk / Hardcore', mood: 'raw', palette: { base: '#f1eee6', accent: '#f0216a' }, rpm: 1.35 },
+    rock: { label: 'Rock', mood: 'drive', palette: { base: '#1a1e27', accent: '#ff5a1f' } },
+    indie: { label: 'Indie / Alternative', mood: 'plain', palette: { base: '#e4ebe2', accent: '#2c7048' } },
+    blues: { label: 'Blues', mood: 'smoke', palette: { base: '#0f1c38', accent: '#e3a63d' } },
+    jazz: { label: 'Jazz', mood: 'smoke', palette: { base: '#2a1b12', accent: '#d9a24a' } },
+    folk: { label: 'Folk / Acoustic', mood: 'paper', palette: { base: '#ebe1cb', accent: '#8a5728' } },
+    classical: { label: 'Classical', mood: 'concert', palette: { base: '#f2eee6', accent: '#7c1c2b' } },
+    pop: { label: 'Pop', mood: 'bright', palette: { base: '#fce6ee', accent: '#de1474' } },
+    other: { label: 'Other', mood: '', palette: null },
+  };
+  const genre = (k) => (Object.prototype.hasOwnProperty.call(GENRES, k) ? GENRES[k] : null);
+
+  // ---------- colour mode ----------
+  // System, light or dark. Dark always wins: light covers then get the dark version of their colours.
+  const MODES = ['system', 'light', 'dark'];
+  const sysDark = matchMedia('(prefers-color-scheme: dark)');
+  const getMode = () => { try { const m = localStorage.getItem('rb.mode'); return MODES.includes(m) ? m : 'system'; } catch (e) { return 'system'; } };
+  const isDark = () => getMode() === 'dark' || (getMode() === 'system' && sysDark.matches);
+  function setMode(m) {
+    try { localStorage.setItem('rb.mode', m); } catch (e) { /* private mode */ }
+    document.documentElement.dataset.mode = isDark() ? 'dark' : 'light';
+    apply(last.palette, last.genre);
+    window.dispatchEvent(new CustomEvent('rb-mode'));
+  }
+  sysDark.addEventListener('change', () => { if (getMode() === 'system') setMode('system'); });
+
   // ---------- theme ----------
-  function theme(p) {
-    const [H, S0] = rgbToHsl(...hexToRgb(p.base));
-    const S = S0;
-    const dark = lum(p.base) < 0.2;
+  function theme(p, forceDark) {
+    const [H, S] = rgbToHsl(...hexToRgb(p.base));
+    const dark = forceDark || lum(p.base) < 0.2;
     const t = {};
     if (dark) {
       t.paper = hslToHex(H, Math.min(S, 0.42), 0.1);
@@ -93,15 +124,23 @@
       t.ink = hslToHex(H, Math.min(S, 0.2), 0.94);
       t['ink-2'] = hslToHex(H, Math.min(S, 0.14), 0.74);
       t['ink-3'] = hslToHex(H, Math.min(S, 0.12), 0.58);
-      t.sheet = hslToHex(H, Math.min(S, 0.2), 0.965);
     } else {
       t.paper = hslToHex(H, Math.min(S, 0.55), 0.94);
       t.panel = hslToHex(H, Math.min(S, 0.45), 0.9);
       t.rule = hslToHex(H, Math.min(S, 0.3), 0.8);
       t.ink = hslToHex(H, Math.min(S, 0.35), 0.09);
       t['ink-2'] = hslToHex(H, Math.min(S, 0.25), 0.32);
-      t['ink-3'] = hslToHex(H, Math.min(S, 0.2), 0.46);
-      t.sheet = hslToHex(H, Math.min(S, 0.35), 0.985);
+      t['ink-3'] = hslToHex(H, Math.min(S, 0.2), 0.37);
+    }
+    // The score sheet: light in light mode (even on dark covers), dark in dark mode.
+    if (forceDark) {
+      t.sheet = hslToHex(H, Math.min(S, 0.3), 0.135);
+      t['sheet-ink'] = hslToHex(H, Math.min(S, 0.15), 0.9);
+      t['sheet-rule'] = hslToHex(H, Math.min(S, 0.12), 0.42);
+    } else {
+      t.sheet = dark ? hslToHex(H, Math.min(S, 0.2), 0.965) : hslToHex(H, Math.min(S, 0.35), 0.985);
+      t['sheet-ink'] = hslToHex(H, Math.min(S, 0.2), 0.08);
+      t['sheet-rule'] = hslToHex(H, Math.min(S, 0.12), 0.72);
     }
     // Accent: the cover's most vivid colour, or the base colour if it is vivid itself, or plain ink for grey covers.
     let a = p.accent ? rgbToHsl(...hexToRgb(p.accent)) : S >= 0.25 ? rgbToHsl(...hexToRgb(p.base)) : null;
@@ -115,21 +154,33 @@
     return t;
   }
 
-  const VARS = ['paper', 'panel', 'rule', 'ink', 'ink-2', 'ink-3', 'sheet', 'accent', 'accent-ink', 'sheet-accent', 'on-accent', 'on-ink'];
-  function apply(p) {
+  const LIGHT = { sheet: '#ffffff', 'sheet-ink': '#111111', 'sheet-rule': '#b9b9be', 'sheet-accent': '#ff4f00', dark: false, paper: '#ffffff' };
+  const DARK_BASE = { base: '#151515', accent: '#ff4f00' };
+  const VARS = ['paper', 'panel', 'rule', 'ink', 'ink-2', 'ink-3', 'sheet', 'sheet-ink', 'sheet-rule', 'accent', 'accent-ink', 'sheet-accent', 'on-accent', 'on-ink'];
+  let last = { palette: null, genre: null };
+  let current = LIGHT;
+  // Colours: the tab's own cover first, then its genre's colours, then the site's defaults.
+  function apply(palette, genreKey) {
+    last = { palette, genre: genreKey || null };
     const root = document.documentElement;
     const meta = document.querySelector('meta[name="theme-color"]');
-    const v = validPalette(p);
-    if (!v) {
+    const g = genre(genreKey);
+    root.dataset.mood = g && g.mood ? g.mood : '';
+    root.dataset.mode = isDark() ? 'dark' : 'light';
+    let p = validPalette(palette) || (g && g.palette) || null;
+    if (!p && isDark()) p = DARK_BASE;
+    if (!p) {
       VARS.forEach((k) => root.style.removeProperty('--' + k));
       root.style.removeProperty('color-scheme');
       if (meta) meta.content = '#ffffff';
-      return null;
+      current = LIGHT;
+      return current;
     }
-    const t = theme(v);
+    const t = theme(p, isDark());
     VARS.forEach((k) => root.style.setProperty('--' + k, t[k]));
     root.style.colorScheme = t.dark ? 'dark' : 'light';
     if (meta) meta.content = t.paper;
+    current = t;
     return t;
   }
 
@@ -168,7 +219,10 @@
     if (img) return `<span class="sleeve"><img src="${esc(img)}" alt="" decoding="async"></span>`;
     const p = validPalette(item.palette);
     const style = p ? ` style="--s-bg:${p.base};--s-ink:${best(p.base)}"` : '';
-    return `<span class="sleeve sleeve-print${p ? '' : ' sleeve-plain'}"${style}><span class="sleeve-in"><i aria-hidden="true"></i><b>${esc(item.title)}</b><small>${esc(item.artist || '')}</small></span></span>`;
+    // Long single words get smaller type so they fit on one line instead of breaking mid-word.
+    const longest = Math.max(0, ...String(item.title || '').split(/\s+/).map((w) => w.length));
+    const fit = longest > 9 ? ` style="font-size:${Math.max(7, Math.floor(140 / longest))}cqw"` : '';
+    return `<span class="sleeve sleeve-print${p ? '' : ' sleeve-plain'}"${style}><span class="sleeve-in"><i aria-hidden="true"></i><b${fit}>${esc(item.title)}</b><small>${esc(item.artist || '')}</small></span></span>`;
   }
   function label(item, thumb) {
     const img = validImage(thumb ? item.coverThumb || item.cover : item.cover || item.coverThumb);
@@ -212,5 +266,8 @@
     destroy() { cancelAnimationFrame(this.raf); this.raf = 0; }
   }
 
-  window.Cover = { SWATCHES, fromFile, extract, apply, theme, contrast, validPalette, validImage, sleeve, record, Spin };
+  window.Cover = {
+    SWATCHES, GENRES, genre, fromFile, extract, apply, theme, contrast, validPalette, validImage, sleeve, record, Spin,
+    getMode, setMode, isDark, current: () => current, rpm: (k) => (genre(k) && genre(k).rpm) || 1,
+  };
 })();

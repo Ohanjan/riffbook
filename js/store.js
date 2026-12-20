@@ -37,8 +37,10 @@
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
+  const coverCache = new Map();
   const signedIn = () => Cloud.enabled && !!Cloud.auth.user();
-  const starter = () => (window.RB_STARTER || []).map((s) => ({ ...s, kind: 'tex', starter: true, public: true }));
+  const starter = () => [...(window.RB_STARTER || []), ...(window.RB_LESSONS || []).map((l) => ({ ...l, lesson: true }))]
+    .map((s) => ({ ...s, kind: 'tex', starter: true, public: true, note: s.note || s.summary || '' }));
 
   const local = {
     list: () => tx('tabs', 'readonly', (s) => reqP(s.getAll())).then((all) => all.map(({ bytes, ...meta }) => meta).sort((a, b) => b.updated - a.updated)),
@@ -136,7 +138,19 @@
       if (Cloud.enabled) return Cloud.data.get(id); // a public tab opened while signed out
       return null;
     },
+    // The full-size cover for one tab (lists only carry a small thumbnail).
+    async cover(id) {
+      if (coverCache.has(id)) return coverCache.get(id);
+      let c = null;
+      try {
+        if (signedIn()) c = await Cloud.data.cover(id);
+        else { const it = await local.get(id); c = it && it.cover; }
+      } catch (e) { c = null; }
+      coverCache.set(id, c || null);
+      return c || null;
+    },
     async save(item) {
+      coverCache.delete(item.id);
       const now = Date.now();
       if (signedIn()) return Cloud.data.save({ ...item, updated: now });
       const out = { ...item, id: item.id || uid(), created: item.created || now, updated: now, public: false };

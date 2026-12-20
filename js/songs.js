@@ -1,7 +1,8 @@
-// Starter library. Only public-domain melodies and exercises written for this site.
+// Starter songs (public domain, shown in the library) and the first exercises (shown in Lectern, with js/lessons.js).
 window.RB_STARTER = [
   {
     id: 'starter-ode-to-joy',
+    genre: 'classical',
     palette: { base: '#002fa7', accent: null },
     title: 'Ode to Joy',
     artist: 'Ludwig van Beethoven',
@@ -19,6 +20,7 @@ window.RB_STARTER = [
   },
   {
     id: 'starter-greensleeves',
+    genre: 'folk',
     palette: { base: '#1f5c3a', accent: null },
     title: 'Greensleeves',
     artist: 'Traditional',
@@ -37,6 +39,7 @@ r.4 r.4 2.3.4 | 1.2.2 3.2.4 | 0.1.4{d} 1.1.8 0.1.4 | 3.2.2 0.2.4 |
   },
   {
     id: 'starter-tremolo-study',
+    genre: 'blackmetal', lesson: true, category: 'Technique',
     palette: { base: '#141414', accent: null },
     title: 'Tremolo study in E minor',
     artist: 'Exercise',
@@ -56,6 +59,7 @@ r.4 r.4 2.3.4 | 1.2.2 3.2.4 | 0.1.4{d} 1.1.8 0.1.4 | 3.2.2 0.2.4 |
   },
   {
     id: 'starter-chord-changes',
+    lesson: true, category: 'Chords',
     palette: { base: '#ff4f00', accent: null },
     title: 'Open chord changes',
     artist: 'Exercise',
@@ -71,6 +75,7 @@ r.4 r.4 2.3.4 | 1.2.2 3.2.4 | 0.1.4{d} 1.1.8 0.1.4 | 3.2.2 0.2.4 |
   },
   {
     id: 'starter-chromatic',
+    lesson: true, category: 'Warm-up',
     palette: { base: '#f4c300', accent: null },
     title: 'Chromatic warm-up 1-2-3-4',
     artist: 'Exercise',
@@ -86,6 +91,7 @@ r.4 r.4 2.3.4 | 1.2.2 3.2.4 | 0.1.4{d} 1.1.8 0.1.4 | 3.2.2 0.2.4 |
   },
   {
     id: 'starter-drop-d-riff',
+    genre: 'metal', lesson: true, category: 'Rhythm',
     palette: { base: '#7a1212', accent: null },
     title: 'Drop D riff',
     artist: 'Exercise',

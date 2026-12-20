@@ -43,7 +43,7 @@
     const swap = async () => {
       if (player) { player.destroy(); player = null; }
       if (spin) { spin.destroy(); spin = null; }
-      if (r.name !== 'tab') Cover.apply(null);
+      if (!['tab', 'library', 'lectern', 'community'].includes(r.name)) Cover.apply(null);
       document.body.dataset.route = r.name;
       view.classList.remove('enter');
       const fn = ROUTES[r.name] || ROUTES.library;
@@ -80,6 +80,19 @@
     s.classList.add('pluck');
   }
 
+  const MODE_NEXT = { system: 'light', light: 'dark', dark: 'system' };
+  const MODE_TEXT = { system: 'Auto', light: 'Light', dark: 'Dark' };
+  const MODE_ICON = {
+    system: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg>',
+    light: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 .75v2M8 13.25v2M.75 8h2M13.25 8h2M2.9 2.9l1.4 1.4M11.7 11.7l1.4 1.4M2.9 13.1l1.4-1.4M11.7 4.3l1.4-1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+    dark: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 10.4A6.25 6.25 0 0 1 5.6 2.4a6.25 6.25 0 1 0 8 8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  };
+  function modeButton() {
+    const b = $('#modeBtn');
+    const m = Cover.getMode();
+    b.innerHTML = `${MODE_ICON[m]}<span>${MODE_TEXT[m]}</span>`;
+    b.setAttribute('aria-label', `Colour mode: ${MODE_TEXT[m]}. Change to ${MODE_TEXT[MODE_NEXT[m]]}`);
+  }
   function header() {
     const u = Cloud.enabled && Cloud.auth.user();
     $('#acct').innerHTML = Cloud.enabled
@@ -88,52 +101,183 @@
     $('#navCommunity').hidden = !Cloud.enabled;
   }
 
-  // ---------- library ----------
+  // ---------- the crate: a scrollable column of records, one of them selected ----------
+  // Selecting a record shows it on the stage and gives the site its mood. Selecting it again opens it.
+  function shelf({ kind, items, headHTML, filtersHTML = '', stage, empty, addSlot = false }) {
+    const pickKey = `rb.pick.${kind}`;
+    view.innerHTML = `
+      <section class="shelf shelf-${kind}">
+        <aside class="crate-col">
+          ${headHTML}
+          ${filtersHTML}
+          <ol class="crate" role="listbox" aria-label="${kind === 'lectern' ? 'Lessons' : 'Records'}" data-el="crate"></ol>
+        </aside>
+        <section class="stage" data-el="stage" aria-live="polite"></section>
+      </section>`;
+    const crate = view.querySelector('[data-el="crate"]');
+    const stageEl = view.querySelector('[data-el="stage"]');
+    let list = [];
+    let sel = null;
+    let spinTimer = 0;
+
+    const open = (it) => { location.hash = `#/tab/${encodeURIComponent(it.id)}`; };
+    function paint(filtered) {
+      list = filtered;
+      crate.innerHTML = list.map((it, i) => `
+        <li role="option" class="crate-item" data-id="${esc(it.id)}" aria-selected="false" tabindex="-1" style="--i:${Math.min(i, 14)}">
+          <span class="ci-rec">${Cover.record(it, { thumb: true })}${Cover.sleeve(it, { thumb: true })}</span>
+          <span class="ci-text"><b>${esc(it.title)}</b><small>${esc(it.crateLine || it.artist || 'Unknown artist')}</small></span>
+        </li>`).join('') + (addSlot ? '<li class="crate-add"><a href="#/add"><span class="ci-plus" aria-hidden="true"></span><span>Add a tab</span></a></li>' : '');
+      if (!list.length) {
+        stageEl.innerHTML = empty;
+        Cover.apply(null);
+        return;
+      }
+      let want = sel && list.find((x) => x.id === sel.id);
+      if (!want) { try { const id = localStorage.getItem(pickKey); want = list.find((x) => x.id === id); } catch (e) { /* ignore */ } }
+      select(want || list[0], { quiet: true });
+    }
+    function select(it, { quiet = false, focus = false } = {}) {
+      sel = it;
+      crate.querySelectorAll('.crate-item').forEach((li) => {
+        const on = li.dataset.id === it.id;
+        li.setAttribute('aria-selected', String(on));
+        li.tabIndex = on ? 0 : -1;
+        if (on && focus) { li.focus({ preventScroll: true }); li.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' }); }
+      });
+      try { localStorage.setItem(pickKey, it.id); } catch (e) { /* ignore */ }
+      Cover.apply(it.palette, it.genre);
+      stageEl.innerHTML = `
+        <div class="stage-inner" data-id="${esc(it.id)}">
+          <div class="record stage-record">${Cover.record(it)}<a class="sleeve-btn" href="#/tab/${encodeURIComponent(it.id)}" aria-label="Open ${esc(it.title)}">${Cover.sleeve(it)}</a></div>
+          <div class="stage-meta">${stage(it)}</div>
+        </div>`;
+      // Lists only carry a small thumbnail; fetch the full cover for the big sleeve.
+      if (it.coverThumb && !it.cover && !it.starter) {
+        Store.cover(it.id).then((c) => {
+          if (!c || sel !== it || !Cover.validImage(c)) return;
+          it.cover = c;
+          stageEl.querySelectorAll('.stage-record img').forEach((img) => { img.src = c; });
+        });
+      }
+      if (!quiet && !reduceMotion()) {
+        const sp = new Cover.Spin(stageEl.querySelector('.disc-face'));
+        sp.set(true, 0.6 * Cover.rpm(it.genre));
+        clearTimeout(spinTimer);
+        spinTimer = setTimeout(() => sp.set(false), 900);
+      }
+    }
+    crate.addEventListener('click', (e) => {
+      const li = e.target.closest('.crate-item');
+      if (!li) return;
+      const it = list.find((x) => x.id === li.dataset.id);
+      if (sel && sel.id === it.id) open(it); else select(it, { focus: true });
+    });
+    crate.addEventListener('keydown', (e) => {
+      if (!sel) return;
+      const i = list.findIndex((x) => x.id === sel.id);
+      const next = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: list.length - 1 }[e.key];
+      if (next !== undefined) {
+        e.preventDefault();
+        const it = list[Math.max(0, Math.min(list.length - 1, next))];
+        if (it.id !== sel.id) select(it, { focus: true });
+      } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(sel); }
+    });
+    paint(items);
+    return { paint, get selected() { return sel; }, root: view.querySelector('.shelf') };
+  }
+
+  const GENRE_OPTS = (cur) => `<option value="">No genre</option>${Object.entries(Cover.GENRES).map(([k, g]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}`;
+  const genreLabel = (k) => (Cover.genre(k) ? Cover.genre(k).label : '');
+  function chips(name, values, cur, label) {
+    return `<div class="chips" role="radiogroup" aria-label="${label}">${values.map(([v, t]) => `<label class="chip"><input type="radio" name="${name}" value="${esc(v)}" ${v === cur ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>`;
+  }
+
+  // ---------- library: your songs ----------
   async function library(_, seq) {
-    const [items, stats] = await Promise.all([Store.list().catch((e) => { toast(e.message); return []; }), Store.stats().catch(() => ({ week: 0, streak: 0, days: [], byTab: new Map() }))]);
+    const [mine, stats] = await Promise.all([Store.list().catch((e) => { toast(e.message); return []; }), Store.stats().catch(() => ({ week: 0, streak: 0, days: [], byTab: new Map() }))]);
     if (seq !== renderSeq) return;
-    const starter = Store.starter();
+    const songs = Store.starter().filter((s) => !s.lesson);
+    const all = [...mine.map((m) => ({ ...m, crateLine: m.artist || 'Unknown artist' })), ...songs.map((s) => ({ ...s, crateLine: `${s.artist} · public domain` }))];
+    const where = Store.signedIn() ? 'in your account' : 'in this browser';
+    const present = [...new Set(all.map((x) => x.genre).filter((g) => Cover.genre(g)))];
+    let filter = '';
     const max = Math.max(60, ...stats.days.map((d) => d.seconds));
     const dayName = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'narrow' });
-    const where = Store.signedIn() ? 'in your account' : 'in this browser';
-    view.innerHTML = `
-      <section class="lib-head">
-        <div class="lib-title">
-          <h1>Library</h1>
-          <p class="lede">Open a tab, slow it down, loop the hard part. Your tabs are private and stay ${where}.</p>
-          <div class="row-btns"><a class="btn btn-accent" href="#/add">Add a tab</a>${!Cloud.enabled || Store.signedIn() ? '' : '<a class="btn" href="#/register">Create an account</a>'}</div>
+    const statsHTML = `
+      <dl class="stats stats-small">
+        <div><dt>Minutes this week</dt><dd class="num">${mins(stats.week)}</dd></div>
+        <div><dt>Day streak</dt><dd class="num">${stats.streak}</dd></div>
+        <div class="week" aria-label="Practice over the last 7 days">
+          ${stats.days.map((d) => `<span class="bar-col" title="${d.day}: ${mins(d.seconds)} min"><i style="--h:${Math.round((d.seconds / max) * 100)}%"></i><b>${dayName(d.day)}</b></span>`).join('')}
         </div>
-        <dl class="stats">
-          <div><dt>Minutes this week</dt><dd class="num">${mins(stats.week)}</dd></div>
-          <div><dt>Day streak</dt><dd class="num">${stats.streak}</dd></div>
-          <div class="week" aria-label="Practice over the last 7 days">
-            ${stats.days.map((d) => `<span class="bar-col" title="${d.day}: ${mins(d.seconds)} min"><i style="--h:${Math.round((d.seconds / max) * 100)}%"></i><b>${dayName(d.day)}</b></span>`).join('')}
-          </div>
-        </dl>
-      </section>
-
-      <section class="index">
-        <header class="index-head"><h2>Your tabs</h2><span class="count num">${pad(items.length)}</span></header>
-        ${items.length ? `<ol class="rows">${items.map((it, i) => row(it, i, stats.byTab)).join('')}</ol>`
-          : `<div class="empty"><p>No tabs yet. Upload a Guitar Pro or MusicXML file, or paste a text tab.</p><a class="btn" href="#/add">Add a tab</a></div>`}
-      </section>
-
-      <section class="index">
-        <header class="index-head"><h2>Starter songs</h2><span class="count num">${pad(starter.length)}</span></header>
-        <p class="index-note">Public-domain melodies and exercises written for this site.</p>
-        <ol class="rows">${starter.map((it, i) => row(it, i, stats.byTab)).join('')}</ol>
-      </section>`;
+      </dl>`;
+    const sh = shelf({
+      kind: 'library',
+      items: all,
+      addSlot: true,
+      headHTML: `<header class="crate-head"><h1>Library</h1><span class="count num">${pad(all.length)}</span></header>
+        <p class="crate-note">Your songs stay private ${where}. Pick a record to see it; pick it again to open it.</p>`,
+      filtersHTML: present.length > 1 ? chips('genre', [['', 'All'], ...present.map((g) => [g, Cover.genre(g).label])], '', 'Filter by genre') : '',
+      empty: `<div class="stage-empty"><p>No records with that genre.</p></div>`,
+      stage: (it) => {
+        const p = stats.byTab.get(it.id) || 0;
+        const tag = it.starter ? 'Public domain' : it.public ? 'Public' : 'Private';
+        const fmt = it.kind === 'file' ? (it.ext || 'file').toUpperCase() : it.starter ? 'Tab' : 'Text tab';
+        return `
+          <p class="stage-kicker">${esc([genreLabel(it.genre), tag].filter(Boolean).join(' · '))}</p>
+          <h2 class="stage-title">${esc(it.title)}</h2>
+          <p class="stage-artist">${esc(it.artist || 'Unknown artist')}</p>
+          <div class="row-btns"><a class="btn btn-accent" href="#/tab/${encodeURIComponent(it.id)}">Open</a>${it.starter ? '' : `<a class="btn" href="#/tab/${encodeURIComponent(it.id)}">Change cover or genre</a>`}</div>
+          <dl class="stage-facts"><div><dt>Practised</dt><dd class="num">${mins(p)} min</dd></div><div><dt>Format</dt><dd>${esc(fmt)}</dd></div></dl>
+          ${statsHTML}`;
+      },
+    });
+    sh.root.addEventListener('change', (e) => {
+      if (e.target.name !== 'genre') return;
+      filter = e.target.value;
+      sh.paint(filter ? all.filter((x) => x.genre === filter) : all);
+    });
   }
-  function row(it, i, byTab) {
-    const p = byTab.get(it.id) || 0;
-    const tag = it.starter ? it.level : it.public ? 'Public' : 'Private';
-    const kind = it.kind === 'file' ? (it.ext || 'file').toUpperCase() : it.starter ? '' : 'Text';
-    return `<li style="--i:${i}"><a class="row" href="#/tab/${encodeURIComponent(it.id)}">
-      <span class="row-rec">${Cover.record(it, { thumb: true })}${Cover.sleeve(it, { thumb: true })}</span>
-      <span class="row-main"><span class="row-title">${esc(it.title)}</span><span class="row-artist">${esc(it.artist || 'Unknown artist')}</span></span>
-      <span class="row-meta">${kind ? `<span>${esc(kind)}</span>` : ''}<span class="tag ${it.public && !it.starter ? 'tag-public' : ''}">${esc(tag)}</span></span>
-      <span class="row-time num">${p ? `${mins(p)} min` : ''}</span>
-    </a></li>`;
+
+  // ---------- lectern: lessons by level ----------
+  const LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
+  const CATEGORIES = ['Warm-up', 'Technique', 'Scales', 'Chords', 'Rhythm', 'Theory'];
+  async function lectern(_, seq) {
+    const stats = await Store.stats().catch(() => ({ byTab: new Map() }));
+    if (seq !== renderSeq) return;
+    const lessons = Store.starter().filter((s) => s.lesson).map((l) => ({ ...l, crateLine: `${l.category} · ${l.level}` }));
+    let level = 'all';
+    try { level = localStorage.getItem('rb.level') || 'all'; } catch (e) { /* ignore */ }
+    let cat = '';
+    let q = '';
+    const pick = () => lessons.filter((l) => (level === 'all' || l.level === level) && (!cat || l.category === cat)
+      && (!q || `${l.title} ${l.summary} ${l.category}`.toLowerCase().includes(q)))
+      .sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level));
+    const sh = shelf({
+      kind: 'lectern',
+      items: pick(),
+      headHTML: `<header class="crate-head"><h1>Lectern</h1><span class="count num" data-el="count">${pad(pick().length)}</span></header>
+        <p class="crate-note">Lessons written for this site: theory, scales, technique and warm-ups, each with an exercise to play along with.</p>`,
+      filtersHTML: `
+        <div class="levels" role="radiogroup" aria-label="Your level">${[['all', 'All levels'], ...LEVELS.map((l) => [l, l])].map(([v, t]) => `<label><input type="radio" name="level" value="${v}" ${v === level ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+        <label class="field search crate-search"><span class="sr">Search lessons</span><input type="search" name="q" placeholder="Search: scales, bends, triads…" autocomplete="off"></label>
+        ${chips('cat', [['', 'All'], ...CATEGORIES.map((c) => [c, c])], '', 'Category')}`,
+      empty: `<div class="stage-empty"><p>No lessons match. Try another level or category.</p></div>`,
+      stage: (it) => `
+        <p class="stage-kicker">${esc(it.category)} · ${esc(it.level)}</p>
+        <h2 class="stage-title">${esc(it.title)}</h2>
+        <p class="stage-summary">${esc(it.summary || it.note || '')}</p>
+        <div class="row-btns"><a class="btn btn-accent" href="#/tab/${encodeURIComponent(it.id)}">Start lesson</a></div>
+        <dl class="stage-facts"><div><dt>Practised</dt><dd class="num">${mins(stats.byTab.get(it.id) || 0)} min</dd></div><div><dt>Level</dt><dd>${esc(it.level)}</dd></div></dl>`,
+    });
+    const refresh = () => { const l = pick(); sh.paint(l); view.querySelector('[data-el="count"]').textContent = pad(l.length); };
+    sh.root.addEventListener('change', (e) => {
+      if (e.target.name === 'level') { level = e.target.value; try { localStorage.setItem('rb.level', level); } catch (x) { /* ignore */ } refresh(); }
+      if (e.target.name === 'cat') { cat = e.target.value; refresh(); }
+    });
+    let t;
+    sh.root.querySelector('[name="q"]').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { q = e.target.value.trim().toLowerCase(); refresh(); }, 200); });
   }
 
   // ---------- add a tab ----------
@@ -167,6 +311,7 @@
             <label class="field"><span>Song title</span><input id="title" autocomplete="off" maxlength="120" required></label>
             <label class="field"><span>Artist <em>(optional)</em></span><input id="artist" autocomplete="off" maxlength="120"></label>
           </div>
+          <label class="field field-genre"><span>Genre <em>(sets the mood of its page)</em></span><select id="genre">${GENRE_OPTS('')}</select></label>
           <div class="cover-pick">
             <span class="cover-pick-sleeve" id="coverPrev"></span>
             <label class="field"><span>Cover <em>(optional)</em></span><input type="file" id="coverFile" accept="image/jpeg,image/png,image/webp,image/gif,image/avif"></label>
@@ -267,6 +412,7 @@
           item = { kind: 'tex', tex: r.tex, source: 'text', raw: $('#text').value, title, artist: $('#artist').value.trim() };
         }
         if (cover) Object.assign(item, cover);
+        item.genre = $('#genre').value || null;
         const saved = await Store.save(item);
         location.hash = `#/tab/${encodeURIComponent(saved.id)}`;
       } catch (ex) {
@@ -289,19 +435,19 @@
     const mine = !item.starter && (item.mine !== false);
     const signed = Store.signedIn();
     const label = item.starter ? 'Starter song' : item.public ? 'Public' : 'Private';
-    Cover.apply(item.palette);
+    Cover.apply(item.palette, item.genre);
     view.innerHTML = `
       <section class="tab-page">
         <aside class="deck">
-          <a class="back" href="#/">Library</a>
+          <a class="back" href="${item.lesson ? '#/lectern' : '#/'}">${item.lesson ? 'Lectern' : 'Library'}</a>
           <div class="record" data-el="record">
             ${Cover.record(item)}
             ${mine ? `<button class="sleeve-btn" data-act="cover" aria-label="Change cover">${Cover.sleeve(item)}<span class="sleeve-hint">Change cover</span></button>` : `<span class="sleeve-btn">${Cover.sleeve(item)}</span>`}
           </div>
           <div class="tab-title">
             <h1>${esc(item.title)}</h1>
-            <p class="tab-artist">${esc(item.artist || 'Unknown artist')} <span class="tag ${item.public && !item.starter ? 'tag-public' : ''}">${label}</span></p>
-            ${item.note ? `<p class="tab-note">${esc(item.note)}</p>` : ''}
+            <p class="tab-artist">${item.lesson ? `${esc(item.category)} <span class="tag">${esc(item.level)}</span>` : `${esc(item.artist || 'Unknown artist')} <span class="tag ${item.public && !item.starter ? 'tag-public' : ''}">${label}</span>`}${genreLabel(item.genre) && !item.lesson ? ` <span class="tag">${esc(genreLabel(item.genre))}</span>` : ''}</p>
+            ${item.body ? `<div class="lesson-body">${item.body.map((t) => `<p>${esc(t)}</p>`).join('')}</div>` : item.note ? `<p class="tab-note">${esc(item.note)}</p>` : ''}
           </div>
           <div class="tab-actions">
             ${mine ? '<button class="btn btn-small" data-act="cover">Cover</button>' : ''}
@@ -329,8 +475,8 @@
       toast,
       onChange: persist,
       onPractice: (s) => Store.logPractice(item.id, s).catch(() => {}),
-      onPlay: (on, speed) => { rec.classList.toggle('is-playing', on); if (spin) spin.set(on, speed); },
-      onSpeed: (speed) => { if (spin) spin.set(spin.playing, speed); },
+      onPlay: (on, speed) => { rec.classList.toggle('is-playing', on); if (spin) spin.set(on, speed * Cover.rpm(item.genre)); },
+      onSpeed: (speed) => { if (spin) spin.set(spin.playing, speed * Cover.rpm(item.genre)); },
     });
     if (item.youtube && item.youtube.id) player.mountVideo();
 
@@ -391,7 +537,7 @@
     const f = d.querySelector('form');
     const show = () => {
       f.querySelector('[data-el="prev"]').innerHTML = Cover.sleeve({ ...item, ...next });
-      Cover.apply(next.palette);
+      Cover.apply(next.palette, item.genre);
     };
     show();
     f.img.addEventListener('change', async (e) => {
@@ -410,7 +556,7 @@
       f.img.value = '';
       show();
     });
-    d.addEventListener('close', () => { if (!saved) Cover.apply(before.palette); }, { once: true });
+    d.addEventListener('close', () => { if (!saved) Cover.apply(before.palette, item.genre); }, { once: true });
   }
 
   function videoDialog(item, persist) {
@@ -439,6 +585,7 @@
         <label class="field"><span>Song title</span><input name="title" maxlength="120" value="${esc(item.title)}" required></label>
         <label class="field"><span>Artist</span><input name="artist" maxlength="120" value="${esc(item.artist || '')}"></label>
       </div>
+      <label class="field"><span>Genre</span><select name="genre">${GENRE_OPTS(item.genre || '')}</select></label>
       ${textish ? `<label class="field"><span>${item.raw ? 'Tab text' : 'alphaTex source'}</span><textarea name="body" rows="12" spellcheck="false">${esc(item.raw || item.tex)}</textarea></label>` : ''}
       <p class="form-error" role="alert"></p>
       <div class="row-btns"><button class="btn btn-accent" value="ok">Save</button><button class="btn btn-quiet" value="cancel" formnovalidate>Cancel</button></div>`,
@@ -447,6 +594,7 @@
       if (!title) throw new Error('Give the song a title.');
       item.title = title;
       item.artist = f.artist.value.trim();
+      item.genre = f.genre.value || null;
       if (textish) {
         if (item.raw) {
           const tempo = Number((item.tex.match(/\\tempo (\d+)/) || [])[1]) || 90;
@@ -528,27 +676,31 @@
   // ---------- community ----------
   async function community(_, seq) {
     if (!Cloud.enabled) { location.hash = '#/'; return; }
-    view.innerHTML = `
-      <section class="page-wide">
-        <h1>Community</h1>
-        <p class="lede">Tabs people chose to share: their own songs, public-domain music, or songs they have permission for. Private tabs never appear here.</p>
-        <label class="field search"><span class="sr">Search</span><input id="q" type="search" placeholder="Search by song or artist" autocomplete="off"></label>
-        <ol class="rows" id="commList"></ol>
-      </section>`;
-    const list = $('#commList');
-    const load = async (q) => {
-      list.innerHTML = '<li class="muted">Loading…</li>';
-      try {
-        const rows = await Cloud.data.community(q);
-        if (seq !== renderSeq) return;
-        list.innerHTML = rows.length
-          ? rows.map((r, i) => `<li style="--i:${i}"><a class="row" href="#/tab/${encodeURIComponent(r.id)}"><span class="row-rec">${Cover.record({ ...r, coverThumb: r.cover_thumb }, { thumb: true })}${Cover.sleeve({ ...r, coverThumb: r.cover_thumb }, { thumb: true })}</span><span class="row-main"><span class="row-title">${esc(r.title)}</span><span class="row-artist">${esc(r.artist || 'Unknown artist')}</span></span><span class="row-meta"><span>${esc(RIGHTS[r.rights] ? { own: 'Original', pd: 'Public domain', permission: 'With permission' }[r.rights] : '')}</span></span><span class="row-time"></span></a></li>`).join('')
-          : `<li class="muted">${q ? 'Nothing matches that search.' : 'No public tabs yet.'}</li>`;
-      } catch (e) { list.innerHTML = `<li class="muted">${esc(e.message)}</li>`; }
-    };
+    const SHARE = { own: 'Original', pd: 'Public domain', permission: 'With permission' };
+    const map = (r) => ({ ...r, coverThumb: r.cover_thumb, crateLine: r.artist || 'Unknown artist' });
+    let rows = [];
+    try { rows = (await Cloud.data.community('')).map(map); } catch (e) { toast(e.message); }
+    if (seq !== renderSeq) return;
+    const sh = shelf({
+      kind: 'community',
+      items: rows,
+      headHTML: `<header class="crate-head"><h1>Community</h1></header>
+        <p class="crate-note">Tabs people chose to share: their own songs, public-domain music, or songs they have permission for. Private tabs never appear here.</p>`,
+      filtersHTML: '<label class="field search crate-search"><span class="sr">Search</span><input type="search" name="q" placeholder="Search by song or artist" autocomplete="off"></label>',
+      empty: '<div class="stage-empty"><p>No public tabs match.</p></div>',
+      stage: (it) => `
+        <p class="stage-kicker">${esc([genreLabel(it.genre), SHARE[it.rights]].filter(Boolean).join(' · '))}</p>
+        <h2 class="stage-title">${esc(it.title)}</h2>
+        <p class="stage-artist">${esc(it.artist || 'Unknown artist')}</p>
+        <div class="row-btns"><a class="btn btn-accent" href="#/tab/${encodeURIComponent(it.id)}">Open</a></div>`,
+    });
     let t;
-    $('#q').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => load(e.target.value.trim()), 250); });
-    load('');
+    sh.root.querySelector('[name="q"]').addEventListener('input', (e) => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        try { const r = (await Cloud.data.community(e.target.value.trim())).map(map); if (seq === renderSeq) sh.paint(r); } catch (x) { toast(x.message); }
+      }, 250);
+    });
   }
 
   // ---------- accounts ----------
@@ -680,6 +832,7 @@
 
   const ROUTES = {
     library,
+    lectern,
     add,
     tab,
     community,
@@ -701,6 +854,10 @@
       } catch (e) { toast(e.message); }
     }
     header();
+    modeButton();
+    $('#modeBtn').addEventListener('click', () => Cover.setMode(MODE_NEXT[Cover.getMode()]));
+    // The score is drawn in the page's colours, so a tab page is redrawn when the mode changes.
+    window.addEventListener('rb-mode', () => { modeButton(); if (route().name === 'tab') go(); });
     window.addEventListener('hashchange', go);
     await go();
     Store.flushPractice();

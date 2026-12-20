@@ -147,7 +147,10 @@
     }
 
     settings() {
-      const ink = '#111111', rule = '#b9b9be', accent = '#ff4f00';
+      // Score colours follow the page: dark ink on a light sheet, or light ink on a dark sheet in dark mode.
+      const c = (window.Cover && Cover.current()) || {};
+      const ink = c['sheet-ink'] || '#111111', rule = c['sheet-rule'] || '#b9b9be', accent = c['sheet-accent'] || '#ff4f00';
+      const soft = `rgba(${[1, 3, 5].map((i) => parseInt(ink.slice(i, i + 2), 16)).join(',')},0.45)`;
       const font = (size, extra = '') => `${extra} ${size}px Archivo, "Helvetica Neue", Arial, sans-serif`.trim();
       return {
         core: { fontDirectory: AT + 'font/', engine: 'svg', useWorkers: true, includeNoteBounds: false },
@@ -156,7 +159,7 @@
           scale: this.scale,
           layoutMode: 'Page',
           resources: {
-            mainGlyphColor: ink, secondaryGlyphColor: 'rgba(17,17,17,0.45)', staffLineColor: rule, barSeparatorColor: rule,
+            mainGlyphColor: ink, secondaryGlyphColor: soft, staffLineColor: rule, barSeparatorColor: rule,
             barNumberColor: accent, scoreInfoColor: ink,
             effectFont: font(11), tablatureFont: font(13, '500'), graceFont: font(10),
             fingeringFont: font(13), inlineFingeringFont: font(11), numberedNotationFont: font(13), numberedNotationGraceFont: font(10),

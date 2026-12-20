@@ -9,7 +9,8 @@
   <link rel="icon" href="icons/mark.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=11">
+  <script src="js/mode.js?v=15"></script>
+  <link rel="stylesheet" href="styles.css?v=15">
 </head>
 <body>
   <a class="skip" href="#view">Skip to content</a>
@@ -18,9 +19,11 @@
       <a class="brand" href="#/" data-name>Riffbook</a>
       <nav class="nav" aria-label="Main">
         <a href="#/" data-route="library">Library</a>
+        <a href="#/lectern" data-route="lectern">Lectern</a>
         <a href="#/add" data-route="add">Add a tab</a>
         <a href="#/community" data-route="community" id="navCommunity" hidden>Community</a>
       </nav>
+      <button class="mode-btn" id="modeBtn" type="button"></button>
       <div class="acct" id="acct"></div>
     </div>
     <div class="strings" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -42,14 +45,15 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/config.js?v=11"></script>
+  <script src="js/config.js?v=15"></script>
   <script src="vendor/alphatab/alphaTab.min.js"></script>
-  <script src="js/cloud.js?v=11"></script>
-  <script src="js/store.js?v=11"></script>
-  <script src="js/songs.js?v=11"></script>
-  <script src="js/texttab.js?v=11"></script>
-  <script src="js/cover.js?v=11"></script>
-  <script src="js/player.js?v=11"></script>
-  <script src="js/app.js?v=11"></script>
+  <script src="js/cloud.js?v=15"></script>
+  <script src="js/store.js?v=15"></script>
+  <script src="js/songs.js?v=15"></script>
+  <script src="js/lessons.js?v=15"></script>
+  <script src="js/texttab.js?v=15"></script>
+  <script src="js/cover.js?v=15"></script>
+  <script src="js/player.js?v=15"></script>
+  <script src="js/app.js?v=15"></script>
 </body>
 </html>

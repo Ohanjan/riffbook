@@ -121,11 +121,11 @@
     },
   };
 
-  const listCols = 'id,title,artist,kind,tex,raw,file_ext,youtube,is_public,rights,cover_thumb,palette,created_at,updated_at';
+  const listCols = 'id,title,artist,kind,tex,raw,file_ext,youtube,is_public,rights,genre,cover_thumb,palette,created_at,updated_at';
   const tabCols = listCols + ',cover';
   const fromRow = (r) => ({
     id: r.id, title: r.title, artist: r.artist || '', kind: r.kind, tex: r.tex || '', raw: r.raw || '', ext: r.file_ext || '',
-    youtube: r.youtube || null, public: !!r.is_public, rights: r.rights || null,
+    youtube: r.youtube || null, public: !!r.is_public, rights: r.rights || null, genre: r.genre || null,
     created: Date.parse(r.created_at), updated: Date.parse(r.updated_at), cloud: true,
     // Only set when the query asked for them, so saving a list item never clears its cover.
     ...('cover' in r ? { cover: r.cover } : {}),
@@ -157,6 +157,7 @@
         file_ext: item.kind === 'file' ? item.ext : null, youtube: item.youtube || null,
         is_public: !!item.public, rights: item.public ? item.rights : null,
       };
+      if (item.genre !== undefined) row.genre = item.genre || null;
       if (item.cover !== undefined) row.cover = item.cover || null;
       if (item.coverThumb !== undefined) row.cover_thumb = item.coverThumb || null;
       if (item.palette !== undefined) row.palette = item.palette || null;
@@ -181,12 +182,16 @@
       await req(`/rest/v1/tabs?id=eq.${item.id}`, { method: 'DELETE' });
     },
     async community(q) {
-      let path = `/rest/v1/tabs?select=id,title,artist,rights,cover_thumb,palette,updated_at&is_public=eq.true&order=updated_at.desc&limit=100`;
+      let path = `/rest/v1/tabs?select=id,title,artist,rights,genre,cover_thumb,palette,updated_at&is_public=eq.true&order=updated_at.desc&limit=100`;
       if (q) {
         const like = `*${q.replace(/[*,()]/g, ' ').trim()}*`;
         path += `&or=(title.ilike.${encodeURIComponent(like)},artist.ilike.${encodeURIComponent(like)})`;
       }
       return req(path, { auth: !!getTok() });
+    },
+    async cover(id) {
+      const rows = await req(`/rest/v1/tabs?select=cover&id=eq.${encodeURIComponent(id)}`, { auth: !!getTok() });
+      return rows.length ? rows[0].cover : null;
     },
     async report(tabId, reason, details, email) {
       await req('/rest/v1/reports', { method: 'POST', body: { tab_id: tabId, reason, details, contact: email || null }, auth: !!getTok() });
