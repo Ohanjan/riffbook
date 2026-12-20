@@ -332,6 +332,32 @@
   }
   const beatWidth = (bt) => Math.round(Math.max(30, 30 + 20 * Math.log2(beatTicks(bt) / 240)));
 
+  // Beams: eighths and shorter are joined within each beat (each dotted quarter in 3/8, 6/8, 9/8, 12/8),
+  // broken by rests. Every column draws its own half of a beam, out to the side its neighbour is on.
+  const FLAGS = { 8: 1, 16: 2, 32: 3 };
+  function beamsOf(beats, ts) {
+    const unit = ts[1] === 8 && ts[0] % 3 === 0 ? 1440 : 960;
+    let pos = 0;
+    const info = beats.map((bt) => {
+      const t = beatTicks(bt), g = Math.floor(pos / unit), end = Math.floor((pos + t - 1) / unit);
+      pos += t;
+      const rest = !Object.keys(bt.notes).length;
+      return { g: g === end ? g : -1 - pos, fl: FLAGS[bt.d] || 0, rest };
+    });
+    const joins = (a, b) => a && b && !a.rest && !b.rest && a.fl && b.fl && a.g === b.g && a.g >= 0;
+    return info.map((x, i) => {
+      if (!x.fl) return '';
+      const L = info[i - 1], R = info[i + 1], inL = joins(L, x), inR = joins(x, R);
+      let h = '';
+      for (let k = 1; k <= x.fl; k++) {
+        const l = inL && L.fl >= k, r = inR && R.fl >= k;
+        if (l || r) h += `<u class="b${k}${l ? ' l' : ''}${r ? ' r' : ''}"></u>`;
+        else h += `<u class="b${k} ${inL && !inR ? 'hl' : 'hr'}"></u>`;
+      }
+      return h;
+    });
+  }
+
   function noteIcon(d) {
     const head = d <= 2 ? '<ellipse cx="7" cy="17" rx="4.6" ry="3.4" transform="rotate(-20 7 17)" fill="none" stroke="currentColor" stroke-width="1.6"/>' : '<ellipse cx="7" cy="17" rx="4.6" ry="3.4" transform="rotate(-20 7 17)"/>';
     const stem = d >= 2 ? '<rect x="10.6" y="2" width="1.5" height="15"/>' : '';
@@ -1397,6 +1423,17 @@
         const marks = [];
         if (bar.section) marks.push(`<span class="eb-sec">${esc(bar.section)}</span>`);
         if (b > 0 && bar.tempo) marks.push(`<span class="eb-tempo">${bar.tempo} BPM</span>`);
+        const beams = beamsOf(bar.beats, ts);
+        // A tuplet's number is written once, under the middle note of each group of three (or five...).
+        const tuMark = bar.beats.map(() => false);
+        for (let i = 0; i < bar.beats.length;) {
+          const tu = bar.beats[i].tu;
+          if (!tu) { i++; continue; }
+          let j = i;
+          while (j < bar.beats.length && bar.beats[j].tu === tu && j - i < tu) j++;
+          tuMark[Math.floor((i + j - 1) / 2)] = true;
+          i = j;
+        }
         const beats = bar.beats.map((bt, i) => {
           const cells = [];
           for (let r = 0; r < n; r++) {
@@ -1410,7 +1447,7 @@
           return `<div class="ebt" data-b="${b}" data-i="${i}" style="width:${beatWidth(bt)}px">
             <span class="ebt-fx">${pm ? 'PM' : lr ? 'LR' : ''}</span>
             ${cells.join('')}
-            <span class="est d${bt.d}${bt.dots ? ' dot' : ''}${notes.length ? '' : ' rest'}">${bt.tu ? `<i>${bt.tu}</i>` : ''}</span>
+            <span class="est d${bt.d}${bt.dots ? ' dot' : ''}${notes.length ? '' : ' rest'}">${beams[i]}${bt.tu && tuMark[i] ? `<i>${bt.tu}</i>` : ''}</span>
           </div>`;
         }).join('');
         const gap = f.state === 'short' ? `<button type="button" class="eb-gap" data-b="${b}" style="width:${Math.max(24, Math.round(((f.want - f.have) / (WHOLE / 4)) * 30))}px" title="This bar is ${durText(f.want - f.have)} short. Click to fill it with rests." aria-label="Fill the rest of bar ${b + 1}">${'<i></i>'.repeat(n)}</button>` : '';

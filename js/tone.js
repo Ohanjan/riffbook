@@ -251,6 +251,58 @@
     return rawConnect.call(this, dest, ...rest);
   };
 
+  // ---- How notes are played ----
+  // A guitar isn't a keyboard: a string keeps sounding until it's played again or muted, and the
+  // strings of a chord are hit one after another by the pick. alphaTab plays every note for exactly
+  // its written length and starts every chord note on the same sample, which sounds stiff and choppy.
+  // These two hooks change only what is heard; the tab, its markings and saved files stay as written.
+  const feel = { ring: true, strum: true };
+  const GUITAR = (p) => p >= 24 && p <= 31;
+  const DRIVEN = (p) => p === 29 || p === 30;
+  function ringsOn(note) {
+    const prog = note.beat.voice.bar.staff.track.playbackInfo.program;
+    if (!GUITAR(prog) || DRIVEN(prog) || prog === 28) return false;
+    // Through a driven amp, notes left ringing into each other turn to mud, as on a real amp.
+    if (tone && tone.inst === 'electric' && tone.drive !== 'clean') return false;
+    return true;
+  }
+  const Gen = window.alphaTab && alphaTab.midi && alphaTab.midi.MidiFileGenerator;
+  const proto = Gen && Gen.prototype;
+  if (proto && typeof proto.NS === 'function' && typeof proto.SS === 'function') {
+    const length = proto.NS, strum = proto.SS;
+    // Note length: let it ring until the same string is played again, a rest, or a bar has passed.
+    proto.NS = function ringLength(note, ticks, tempo) {
+      if (!feel.ring || note.isLetRing || note.isPalmMute || note.isDead || note.isStaccato || !note.isStringed || !ringsOn(note)) return length.call(this, note, ticks, tempo);
+      note.isLetRing = true;
+      try { return length.call(this, note, ticks, tempo); } finally { note.isLetRing = false; }
+    };
+    // Chords: a quick pick stroke across the strings, down on the beat and up between beats.
+    proto.SS = function strumOffsets(beat) {
+      if (!feel.strum || beat.brushType || beat.notes.length < 2) return strum.call(this, beat);
+      const prog = beat.voice.bar.staff.track.playbackInfo.program;
+      if (!GUITAR(prog)) return strum.call(this, beat);
+      const sounding = beat.notes.filter((n) => !n.isTieDestination).length;
+      if (sounding < 2) return strum.call(this, beat);
+      const quarter = 960, pos = beat.playbackStart % quarter;
+      const up = beat.pickStroke === 1 || (beat.pickStroke !== 2 && pos !== 0 && pos % (quarter / 2) === 0 && beat.playbackDuration <= quarter / 2);
+      beat.brushType = up ? 1 : 2;
+      // About 4 ms between strings at 120 BPM: tight enough to read as one chord.
+      beat.brushDuration = (sounding - 1) * 8;
+      try { return strum.call(this, beat); } finally { beat.brushType = 0; beat.brushDuration = 0; }
+    };
+  }
+  // Picking dynamics: notes off the beat are played a little lighter, the way a hand does it.
+  if (Gen && typeof Gen.PS === 'function') {
+    const force = Gen.PS;
+    Gen.PS = function pickForce(note) {
+      const v = force.call(this, note);
+      if (!feel.strum || !GUITAR(note.beat.voice.bar.staff.track.playbackInfo.program)) return v;
+      const pos = note.beat.playbackStart % 960;
+      const lighter = pos === 0 ? 0 : pos % 480 === 0 ? 6 : 10;
+      return Math.max(1, v - lighter);
+    };
+  }
+
   const MARK = /^\/\/ riffbook (\{.*\})\s*$/m;
   window.RBTone = {
     AMPS,
@@ -258,6 +310,7 @@
     LEVEL,
     set(t) { tone = t ? { ...DEFAULT, ...t } : null; chains.forEach((c) => apply(c, tone)); },
     get: () => tone,
+    feel,
     routed: () => chains.size,
     // Browsers keep sound paused until the page is used; call from a key or click handler.
     wake() { chains.forEach((c) => { if (c.ctx.state === 'suspended') c.ctx.resume().catch(() => {}); }); },

@@ -1007,11 +1007,14 @@ body::after {
 .est.d1::before { display: none; }
 .est.d2::before { height: 8px; top: 10px; }
 .est.d8 { --fl: 1; } .est.d16 { --fl: 2; } .est.d32 { --fl: 3; }
-.est::after {
-  content: ''; position: absolute; left: calc(50% + 0.5px); top: calc(19px - var(--fl) * 4px); width: 7px; height: calc(var(--fl) * 4px);
-  background: repeating-linear-gradient(to bottom, var(--sheet-ink) 0 1.5px, transparent 1.5px 4px);
-}
-.est.rest::before, .est.rest::after { opacity: 0.3; }
+/* Beams and flags are solid blocks (no gradients), so they draw at every zoom and display scale. */
+.est u { position: absolute; height: 2px; background: var(--sheet-ink); left: 50%; right: 50%; top: 16px; }
+.est u.b2 { top: 12px; } .est u.b3 { top: 8px; }
+.est u.l { left: 0; } .est u.r { right: 0; }
+.est u.l:not(.r) { right: calc(50% - 1.5px); }
+.est u.hr { right: auto; width: 7px; }
+.est u.hl { left: auto; right: calc(50% - 1.5px); width: 7px; }
+.est.rest::before, .est.rest u { opacity: 0.3; }
 .est.dot { background: radial-gradient(circle, var(--sheet-ink) 1.7px, transparent 2.2px) no-repeat calc(50% + 7px) 13px / 6px 6px; }
 .est i { position: absolute; left: 0; right: 0; bottom: -4px; text-align: center; font-size: 9px; font-style: italic; font-weight: 700; }
 .eb-gap {
