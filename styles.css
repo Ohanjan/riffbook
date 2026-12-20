@@ -899,7 +899,15 @@ body::after {
 
 .ed-label { display: block; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-2); margin-bottom: 10px; }
 .ed-board-wrap { margin-top: 24px; }
-.ed-board-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ed-board-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 10px; }
+.ed-board-head .ed-label { margin-bottom: 0; }
+.ed-board-hint { font-size: 13px; color: var(--ink-3); }
+.ed-board-head .check { margin-left: auto; }
+.ed-board-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.ed-board-acts .btn-quiet { margin-right: auto; }
+/* Vertical drags across the strings are for writing; sideways swipes still scroll the neck. */
+.ed-board { touch-action: pan-x; -webkit-user-select: none; user-select: none; }
+.fb-f.is-held i { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 30%, transparent); }
 .ed-preview { margin-top: 26px; border-top: 1px solid var(--rule); }
 .ed-fold {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 14px 0; border: 0; background: none; cursor: pointer; color: var(--ink-2);
@@ -949,11 +957,8 @@ body::after {
 .eb-ts { font-weight: 800; font-size: 13px; }
 .eb-sec { font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 1px 5px; background: var(--sheet-ink); color: var(--sheet); }
 .eb-tempo { color: var(--sheet-ink); opacity: 0.7; font-weight: 600; }
-.eb-body {
-  display: flex; border-right: 1.5px solid var(--sheet-ink);
-  background: repeating-linear-gradient(to bottom, transparent 0 9.5px, var(--sheet-rule) 9.5px 10.5px, transparent 10.5px 20px) 0 16px / 100% calc(var(--n) * 20px) no-repeat;
-}
-.eb[data-b="0"] .eb-body { border-left: 1.5px solid var(--sheet-ink); background-position: 0 16px; }
+.eb-body { display: flex; border-right: 1.5px solid var(--sheet-ink); }
+.eb[data-b="0"] .eb-body { border-left: 1.5px solid var(--sheet-ink); }
 .eb-tun { display: grid; grid-template-rows: repeat(var(--n), 20px); align-content: start; padding-top: 16px; width: 22px; font-size: 11px; font-weight: 700; color: var(--sheet-ink); opacity: 0.65; }
 .eb-tun span { display: grid; place-items: center; background: var(--sheet); }
 .eb.is-over .eb-body { border-right-color: var(--sheet-accent); box-shadow: inset -3px 0 0 var(--sheet-accent); }
@@ -963,8 +968,10 @@ body::after {
 .ebt.is-curcol { background: color-mix(in srgb, var(--sheet-accent) 9%, transparent); }
 .ebt.is-play { background: color-mix(in srgb, var(--sheet-accent) 26%, transparent); }
 .ebt-fx { font-size: 9px; font-weight: 800; letter-spacing: 0.06em; text-align: center; align-self: end; opacity: 0.8; }
+/* Each cell draws its own piece of string as a real border, which stays crisp at every zoom and display scale. */
 .ec { display: grid; place-items: center; cursor: text; position: relative; }
-.ec b {
+.ec::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--sheet-rule); }
+.ec b { position: relative;
   background: var(--sheet); padding: 0 2px; font-size: 13px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 /* One cursor box for the whole sheet; it glides from cell to cell. */
@@ -996,8 +1003,10 @@ body::after {
 .eb-gap {
   flex: none; border: 0; padding: 0; margin: 16px 0 24px; cursor: pointer; height: calc(var(--n) * 20px);
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--sheet-accent) 30%, transparent) 0 1.5px, transparent 1.5px 6px);
-  transition: background-color 0.2s;
+  transition: background-color 0.2s; display: grid; grid-template-rows: repeat(var(--n), 20px);
 }
+.eb-gap i { position: relative; }
+.eb-gap i::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--sheet-rule); }
 .eb-gap:hover { background-color: color-mix(in srgb, var(--sheet-accent) 10%, transparent); }
 .ed-status { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); min-height: 1.4em; font-variant-numeric: tabular-nums; }
 .ed-status.is-warn { color: var(--accent-ink); font-weight: 600; }

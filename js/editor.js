@@ -390,6 +390,7 @@
       clearTimeout(this.texTimer);
       clearTimeout(this.draftTimer);
       clearTimeout(this.tryTimer);
+      clearTimeout(this.hearTimer);
       if (this.dirty) this.writeDraft();
     }
 
@@ -505,9 +506,15 @@
           <div class="ed-board-wrap">
             <div class="ed-board-head">
               <span class="ed-label">Fretboard</span>
+              <span class="ed-board-hint">Tap several strings, or drag across them, to make a chord.</span>
               <label class="check check-small"><input type="checkbox" data-el="hear" ${this.hear ? 'checked' : ''}><span>Hear notes as I write</span></label>
             </div>
             <div class="ed-board" data-el="board"></div>
+            <div class="ed-board-acts">
+              <button class="btn btn-small btn-quiet" data-act="clearBeat">Clear beat</button>
+              <button class="btn btn-small" data-act="prevBeat">Previous beat</button>
+              <button class="btn btn-small btn-accent" data-act="nextBeat">Next beat</button>
+            </div>
           </div>
 
           <div class="ed-preview${this.showScore ? '' : ' is-folded'}" data-el="preview">
@@ -564,14 +571,16 @@
         this.cursorMoved();
         el.sheet.focus({ preventScroll: true });
       });
+      // Fretboard: several fingers at once, or a drag across the strings, build a chord on the current beat.
+      el.board.addEventListener('pointerdown', (e) => this.boardDown(e));
+      el.board.addEventListener('pointermove', (e) => this.boardMove(e));
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => el.board.addEventListener(t, (e) => this.boardUp(e)));
+      // Keyboard (Enter or Space on a fret) arrives as a click with no pointer.
       el.board.addEventListener('click', (e) => {
         const f = e.target.closest('[data-f]');
-        if (!f) return;
-        const row = Number(f.dataset.r), fret = Number(f.dataset.f);
-        this.cur.s = row;
-        const n = this.curBeat().notes[row];
-        if (n && !n.x && !n.t && n.f === fret) this.clearNote();
-        else this.setNote(fret);
+        if (!f || e.detail !== 0) return;
+        this.boardTap(Number(f.dataset.r), Number(f.dataset.f), false);
+        this.audition();
       });
       this.root.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && this.root.querySelector('.ed-pop:not([hidden])')) { e.preventDefault(); this.closePops(); el.sheet.focus({ preventScroll: true }); }
@@ -611,6 +620,9 @@
         case 'dot': this.toggleDot(); keep(); break;
         case 'triplet': this.toggleTriplet(); keep(); break;
         case 'rest': this.rest(); keep(); break;
+        case 'clearBeat': this.clearBeat(); keep(); break;
+        case 'prevBeat': this.left(); keep(); break;
+        case 'nextBeat': this.right(); keep(); break;
         case 'fx': this.toggleFx(b.dataset.v); close(); break;
         case 'addBar': this.addBar(); close(); break;
         case 'dupBar': this.dupBar(); close(); break;
@@ -1028,6 +1040,92 @@
       });
     }
 
+    // ---- fretboard gestures ----
+    // One gesture (any number of fingers, any amount of dragging) is one undo step.
+    boardEdit(fn) {
+      const g = this.gesture;
+      this.edit(fn, { noUndo: !!(g && g.started) });
+      if (g) g.started = true;
+    }
+    // Put a note on a string of the current beat; tapping the note that's already there takes it off.
+    boardTap(row, fret, dragging) {
+      const c = this.cur;
+      c.s = row;
+      const bt = this.curBeat(), had = bt.notes[row];
+      if (had && !had.x && !had.t && had.f === fret) {
+        if (dragging) return 'same';
+        this.boardEdit(() => { delete bt.notes[row]; });
+        return 'off';
+      }
+      this.boardEdit((s) => {
+        const beat = s.bars[c.b].beats[c.i];
+        const n = { ...(beat.notes[row] || {}), f: fret };
+        delete n.x; delete n.t;
+        // Palm mute and let ring belong to the whole beat: a new note joins them.
+        const other = Object.values(beat.notes).find((x) => x !== beat.notes[row]);
+        if (!beat.notes[row] && other) BEAT_FX.forEach((p) => { if (other[p]) n[p] = 1; });
+        beat.notes[row] = n;
+        this.pop = { b: c.b, i: c.i, s: row };
+      });
+      return 'on';
+    }
+    fretAt(x, y) {
+      const el = document.elementFromPoint(x, y);
+      const f = el && el.closest('[data-f]');
+      return f && this.el.board.contains(f) ? { r: Number(f.dataset.r), f: Number(f.dataset.f), el: f } : null;
+    }
+    boardDown(e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const hit = this.fretAt(e.clientX, e.clientY);
+      if (!hit) return;
+      if (e.pointerType === 'mouse') e.preventDefault(); // keep typing focus on the sheet
+      // The board keeps hearing this finger even if it leaves, so letting go anywhere ends the gesture.
+      try { this.el.board.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
+      if (!this.gesture) this.gesture = { started: false, ptrs: new Map() };
+      const res = this.boardTap(hit.r, hit.f, false);
+      this.gesture.ptrs.set(e.pointerId, { r: hit.r, f: hit.f, off: res === 'off' });
+      hit.el.classList.add('is-held');
+      this.hearSoon(60);
+    }
+    boardMove(e) {
+      const g = this.gesture, p = g && g.ptrs.get(e.pointerId);
+      if (!p || p.off) return;
+      if (e.pointerType === 'mouse' && !(e.buttons & 1)) return;
+      const hit = this.fretAt(e.clientX, e.clientY);
+      if (!hit || (hit.r === p.r && hit.f === p.f)) return;
+      // A quick drag can jump over a string between two moves: fill in the ones it passed.
+      const step = hit.r > p.r ? 1 : -1;
+      let added = false;
+      for (let r = p.r + step; r !== hit.r && hit.r !== p.r; r += step) {
+        const f = Math.round(p.f + ((hit.f - p.f) * (r - p.r)) / (hit.r - p.r));
+        if (this.boardTap(r, f, true) === 'on') added = true;
+      }
+      p.r = hit.r; p.f = hit.f;
+      if (this.boardTap(hit.r, hit.f, true) === 'on' || added) {
+        this.el.board.querySelectorAll('.is-held').forEach((x) => x.classList.remove('is-held'));
+        const btn = this.el.board.querySelector(`[data-r="${hit.r}"][data-f="${hit.f}"]`);
+        if (btn) btn.classList.add('is-held');
+        this.hearSoon(140);
+      }
+    }
+    boardUp(e) {
+      const g = this.gesture;
+      if (!g || !g.ptrs.has(e.pointerId)) return;
+      g.ptrs.delete(e.pointerId);
+      if (g.ptrs.size) return;
+      this.gesture = null;
+      this.el.board.querySelectorAll('.is-held').forEach((x) => x.classList.remove('is-held'));
+    }
+    // Plays the whole beat once things settle, so a chord is heard as a chord.
+    hearSoon(ms) {
+      clearTimeout(this.hearTimer);
+      this.hearTimer = setTimeout(() => this.audition(), ms);
+    }
+    clearBeat() {
+      if (!Object.keys(this.curBeat().notes).length) return;
+      this.edit(() => { this.curBeat().notes = {}; });
+    }
+
     audition(rows) {
       if (!this.hear) return;
       const bt = this.curBeat();
@@ -1118,7 +1216,7 @@
             <span class="est d${bt.d}${bt.dots ? ' dot' : ''}${notes.length ? '' : ' rest'}">${bt.tu ? `<i>${bt.tu}</i>` : ''}</span>
           </div>`;
         }).join('');
-        const gap = f.state === 'short' ? `<button type="button" class="eb-gap" data-b="${b}" style="width:${Math.max(24, Math.round(((f.want - f.have) / (WHOLE / 4)) * 30))}px" title="This bar is ${durText(f.want - f.have)} short. Click to fill it with rests." aria-label="Fill the rest of bar ${b + 1}"></button>` : '';
+        const gap = f.state === 'short' ? `<button type="button" class="eb-gap" data-b="${b}" style="width:${Math.max(24, Math.round(((f.want - f.have) / (WHOLE / 4)) * 30))}px" title="This bar is ${durText(f.want - f.have)} short. Click to fill it with rests." aria-label="Fill the rest of bar ${b + 1}">${'<i></i>'.repeat(n)}</button>` : '';
         return `<div class="eb is-${f.state}" data-b="${b}" style="--n:${n}">
           <div class="eb-top"><span class="eb-n">${b + 1}</span>${showTs ? `<span class="eb-ts">${ts[0]}/${ts[1]}</span>` : ''}${marks.join('')}</div>
           <div class="eb-body">${b === 0 ? `<div class="eb-tun">${s.tuning.map((m) => `<span>${pitchName(m)}</span>`).join('')}</div>` : ''}${beats}${gap}</div>
