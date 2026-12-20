@@ -163,9 +163,9 @@
         el.style.visibility = '';
         const near = Math.min(a, 1), far = Math.max(0, a - 1);
         // Neighbours tuck their near edge just behind the middle sleeve, like cards in a column.
-        // Neighbours slide under the middle sleeve, tilt back and sit a little to the left.
+        // Neighbours slide under the middle sleeve and tilt back, lined up straight above and below it.
         const y = s * (near * 0.6 + far * 0.5) * size;
-        const x = -(near * 0.08 + far * 0.05) * size;
+        const x = 0;
         const z = -(near * 120 + far * 80);
         const rx = -s * (near * 40 + far * 10);
         el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg)`;

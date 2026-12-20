@@ -699,7 +699,7 @@ body::after {
 /* Sleeves away from the middle are in shadow. */
 .fs::after { content: ''; position: absolute; inset: 0; z-index: 3; background: #000; opacity: var(--shade, 0); pointer-events: none; }
 .fs .disc { width: 94%; left: 3%; top: 3%; z-index: 1; transition: translate 0.9s var(--ease); }
-.fs.is-out .disc { translate: 50% 0; }
+.fs.is-out .disc { translate: 66% 0; }
 .fs.is-out .disc-face { animation: crate-spin calc(1.8s / var(--rpm, 1)) linear infinite; }
 @keyframes crate-spin { to { rotate: 360deg; } }
 .sleeve-add {
