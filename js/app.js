@@ -642,6 +642,7 @@
     };
     player = new RBPlayer.Player($('#playerRoot'), item, {
       toast,
+      sound: true,
       onChange: persist,
       onPractice: (s) => Store.logPractice(item.id, s).catch(() => {}),
       onPlay: (on, speed) => { rec.classList.toggle('is-playing', on); if (spin) spin.set(on, speed * Cover.rpm(item.genre)); },

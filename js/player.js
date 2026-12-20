@@ -56,11 +56,25 @@
     .then((b) => (b ? new Uint8Array(b) : null))
     .catch(() => null));
 
+  const isGuitar = (p) => p >= 24 && p <= 31;
+  function soundOptions(item) {
+    const T = window.RBTone, saved = item.kind !== 'file' && T && T.fromTex(item.tex || '');
+    const list = [
+      saved && ['saved', 'As saved'],
+      ['acoustic', 'Acoustic'], ['nylon', 'Nylon acoustic'], ['clean', 'Clean electric'],
+      ['crunch', 'Crunch'], ['lead', 'Lead'], ['metal', 'Metal'],
+    ].filter(Boolean);
+    return list.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+  }
+
   class Player {
     constructor(root, item, hooks) {
       this.root = root;
       this.item = item;
       this.hooks = hooks || {};
+      // Library songs and lessons get a Sound menu; the choice is remembered for each tab.
+      this.soundKey = this.hooks.sound && item.id ? `rb.sound.${item.id}` : null;
+      this.sound = this.soundKey ? localStorage.getItem(this.soundKey) : null;
       this.speed = 100;
       this.trainer = { on: false, step: 5, target: 100 };
       this.notation = localStorage.getItem('rb.notation') || 'tab';
@@ -111,6 +125,7 @@
               <button class="t-btn" data-act="metronome" aria-pressed="false">Metronome</button>
               <button class="t-btn" data-act="countin" aria-pressed="false">Count-in</button>
               <button class="t-btn" data-act="videosound" data-el="soundRow" aria-pressed="false" title="Hear the video instead of the built-in sound. The tab follows the video." ${it.youtube && it.youtube.id ? '' : 'hidden'}>Video sound</button>
+              ${this.soundKey ? `<label class="t-sound"><span class="t-label">Sound</span><select data-el="sound" aria-label="Guitar sound">${soundOptions(it)}</select></label>` : ''}
               <button class="t-btn" data-act="more" aria-expanded="false">More</button>
             </div>
             <div class="t-more" data-el="more" hidden>
@@ -149,6 +164,7 @@
         const v = Number(this.el.speed.value);
         this.setSpeed(this.useVideo && this.yt ? this.nextVideoRate(v, 0) : v);
       });
+      if (this.el.sound) this.el.sound.addEventListener('change', () => this.setSound(this.el.sound.value));
       this.el.trStep.addEventListener('change', () => { this.trainer.step = Number(this.el.trStep.value); });
       this.el.trTarget.addEventListener('change', () => { this.trainer.target = Number(this.el.trTarget.value); });
       this.keys = (e) => this.onKey(e);
@@ -264,6 +280,10 @@
         this.root.querySelectorAll('[data-act="notation"]').forEach((x) => { x.disabled = x.dataset.v !== 'score'; x.setAttribute('aria-pressed', String(x.dataset.v === 'score')); });
       }
       this.el.barOf.textContent = `/ ${score.masterBars.length}`;
+      if (this.soundKey) {
+        this.programs = score.tracks.map((t) => t.playbackInfo.program);
+        this.applySound(true);
+      }
       const tracks = score.tracks;
       if (tracks.length > 1) {
         this.el.trackRow.hidden = false;
@@ -281,6 +301,50 @@
         this.api.updateSyncPoints();
       }
       this.hooks.onScore && this.hooks.onScore(score);
+    }
+
+    // ---- sound ----
+    // The choice made in the menu, or a sensible one from the instrument the tab was written for.
+    soundChoice() {
+      const opts = this.el.sound ? [...this.el.sound.options].map((o) => o.value) : [];
+      if (this.sound && opts.includes(this.sound)) return this.sound;
+      if (opts.includes('saved')) return 'saved';
+      const g = (this.programs || []).find(isGuitar);
+      return g === 24 ? 'nylon' : g === 25 ? 'acoustic' : g === 29 ? 'crunch' : g === 30 ? 'metal' : 'clean';
+    }
+    // Guitar parts are played as a plain acoustic or clean electric guitar and shaped by the amp,
+    // instead of the General MIDI overdrive and distortion samples, which don't sound like a guitar.
+    applySound(reload) {
+      const T = window.RBTone, score = this.score;
+      if (!T || !score || !this.programs) return;
+      const choice = this.soundChoice();
+      if (this.el.sound) this.el.sound.value = choice;
+      if (choice === 'saved') {
+        T.set(T.fromTex(this.item.tex));
+        score.tracks.forEach((t, i) => { t.playbackInfo.program = this.programs[i]; });
+      } else {
+        const acoustic = choice === 'acoustic' || choice === 'nylon';
+        T.set(acoustic ? { ...T.DEFAULT, inst: 'acoustic', nylon: choice === 'nylon', reverb: 3 } : { ...T.DEFAULT, inst: 'electric', drive: choice });
+        const prog = choice === 'nylon' ? 24 : choice === 'acoustic' ? 25 : 27;
+        score.tracks.forEach((t, i) => { if (isGuitar(this.programs[i])) t.playbackInfo.program = prog; });
+      }
+      if (reload) { try { this.api.loadMidiForScore(); } catch (e) { /* plays with the last sound */ } }
+    }
+    setSound(choice) {
+      this.sound = choice;
+      try { localStorage.setItem(this.soundKey, choice); } catch (e) { /* not remembered */ }
+      if (window.RBTone) RBTone.wake();
+      // Keep playing from the same spot, in the new sound.
+      const api = this.api, was = this.playing, at = api.tickPosition;
+      if (was) {
+        // The synth says it's ready once at once and again when its worker has the new song; play after the last.
+        let wait = 0;
+        const start = () => { if (this.api !== api) return; api.tickPosition = at; api.play(); };
+        const go = () => { clearTimeout(wait); wait = setTimeout(start, 120); };
+        api.playerReady.on(go);
+        setTimeout(() => api.playerReady.off(go), 3000);
+      }
+      this.applySound(true);
     }
 
     applyState() {
