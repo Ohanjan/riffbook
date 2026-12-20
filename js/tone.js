@@ -17,7 +17,7 @@
     clean: { name: 'Clean', lo: 0, hi: 12, tight: 60, pushF: 800, push: 0, midF: 700, mid: 0, low: 1, pres: 1.5, cab: 6800, res: 1.5, width: 0.35, echo: 0, comp: true },
     crunch: { name: 'Crunch', about: 'Light break-up, like a small amp turned up', lo: 10, hi: 30, tight: 90, pushF: 900, push: 3, midF: 850, mid: 2.5, low: 1, pres: 2, cab: 5600, res: 2, width: 0.5, echo: 0 },
     lead: { name: 'Lead', about: 'Smooth, singing gain for solos', lo: 18, hi: 38, tight: 140, pushF: 720, push: 7, midF: 650, mid: 1.5, low: 0, pres: 1.5, cab: 4700, res: 2, width: 0.6, echo: 0.2, two: 6 },
-    metal: { name: 'Metal', about: 'Tight, heavy high gain for riffs', lo: 24, hi: 44, tight: 190, pushF: 1000, push: 4, midF: 520, mid: -6, low: 6.5, pres: 2.5, cab: 4500, res: 3.5, width: 1, echo: 0, two: 10, asym: true },
+    metal: { name: 'Metal', about: 'Tight, heavy high gain for riffs', lo: 12, hi: 42, tight: 190, pushF: 1000, push: 4, midF: 520, mid: -6, low: 6.5, pres: 2.5, cab: 4500, res: 3.5, width: 1, echo: 0, two: 10, asym: true },
   };
   const DEFAULT = { inst: 'electric', drive: 'clean', gain: 5, bass: 5, mid: 5, treble: 5, reverb: 2, nylon: false };
 
@@ -25,8 +25,9 @@
   const TRIM = 0.25;
   // The drive curve takes input up to ±1 and squeezes it like tanh(R·x).
   const R = 24;
-  // Output level in dB by sound, [at gain 0, change up to gain 10], so switching sounds doesn't jump in volume.
-  const LEVEL = { clean: [8.9, -11.4], crunch: [-1.3, -10.4], lead: [-8.3, -4.2], metal: [-7.3, -3.5], acoustic: [10.1, 0] };
+  // Output level in dB by sound: [at gain 0, change by gain 10], applied along √gain, which follows how loudness
+  // actually grows with drive. Measured so switching sounds or turning Gain doesn't jump in volume.
+  const LEVEL = { clean: [9.7, -10.9], crunch: [-1.2, -10.6], lead: [-8.4, -4.2], metal: [-0.6, -10.5], acoustic: [9.9, 0] };
 
   let tone = null; // null: sound passes straight through
   const chains = new Map();
@@ -89,6 +90,8 @@
     const g = (v) => { const n = ctx.createGain(); n.gain.value = v; return n; };
     const c = {
       ctx,
+      src: g(1),
+      bypass: g(0),
       input: g(TRIM),
       comp: ctx.createDynamicsCompressor(),
       tight: f('highpass', 20, 0.7),
@@ -119,7 +122,7 @@
       rightDry: g(1),
       dbl: ctx.createDelay(0.05),
       dblLfo: ctx.createOscillator(),
-      dblDepth: g(0.0018),
+      dblDepth: g(0.00025),
       rightWet: g(0),
       merge: ctx.createChannelMerger(2),
       dry: g(1),
@@ -150,6 +153,9 @@
     c.dblLfo.start();
     link(c.merge, c.dry, c.limitIn);
     link(c.merge, c.verb, c.wet, c.limitIn);
+    // With no tone the sound skips the amp entirely and keeps its own stereo.
+    link(c.src, c.input);
+    link(c.src, c.bypass, c.limitIn);
     rawConnect.call(c.limitIn, c.limit);
     rawConnect.call(c.limit, dest || ctx.destination);
     c.meter = ctx.createAnalyser();
@@ -166,20 +172,19 @@
     const comp = (th, ratio) => { set(c.comp.threshold, th); set(c.comp.ratio, ratio); };
     if (!t) {
       // Untouched: tabs opened from files play as the file says.
-      set(c.input.gain, 1); comp(0, 1);
+      set(c.bypass.gain, 1); comp(0, 1);
       c.drive.curve = null; c.drive2.curve = null;
       [c.tight, c.inter, c.dc, c.cabHp].forEach((n) => set(n.frequency, 20));
       set(c.preLp.frequency, 20000); cab(20000);
       [c.push, c.bass, c.low, c.mid, c.ampMid, c.treble, c.pres, c.res].forEach((n) => set(n.gain, 0));
-      [c.pre, c.pre2, c.level, c.left, c.rightDry, c.dry].forEach((n) => set(n.gain, 1));
-      [c.echoWet, c.rightWet, c.wet].forEach((n) => set(n.gain, 0));
+      [c.left, c.rightDry, c.rightWet, c.echoWet, c.wet].forEach((n) => set(n.gain, 0));
       return;
     }
     const knob = (v) => (Math.max(0, Math.min(10, Number(v))) - 5) / 5; // -1 … 1
     const acoustic = t.inst !== 'electric';
     const amp = acoustic ? null : AMPS[t.drive] || AMPS.clean;
     const gain = Math.max(0, Math.min(10, Number(t.gain))) / 10;
-    set(c.input.gain, TRIM);
+    set(c.bypass.gain, 0);
     set(c.left.gain, 1);
 
     if (acoustic) {
@@ -222,7 +227,7 @@
       set(c.res.gain, amp.res);
       cab(amp.cab); set(c.cabHp.frequency, driven ? 70 : 55);
       const lv = LEVEL[t.drive] || LEVEL.clean;
-      set(c.level.gain, dB(lv[0] + lv[1] * gain));
+      set(c.level.gain, dB(lv[0] + lv[1] * Math.sqrt(gain)));
       set(c.echoWet.gain, amp.echo);
       set(c.rightWet.gain, amp.width * 0.7); set(c.rightDry.gain, 1 - amp.width * 0.7);
     }
@@ -241,7 +246,7 @@
       if (!c) {
         try { c = build(this.context); chains.set(this.context, c); apply(c, tone); } catch (e) { c = null; }
       }
-      if (c) return rawConnect.call(this, c.input, ...rest);
+      if (c) return rawConnect.call(this, c.src, ...rest);
     }
     return rawConnect.call(this, dest, ...rest);
   };
@@ -254,6 +259,8 @@
     set(t) { tone = t ? { ...DEFAULT, ...t } : null; chains.forEach((c) => apply(c, tone)); },
     get: () => tone,
     routed: () => chains.size,
+    // Browsers keep sound paused until the page is used; call from a key or click handler.
+    wake() { chains.forEach((c) => { if (c.ctx.state === 'suspended') c.ctx.resume().catch(() => {}); }); },
     // How loud the speakers are right now, 0 to 1.
     peak() {
       let p = 0;
@@ -262,15 +269,16 @@
       return p;
     },
     // Runs a recording through a tone without playing it (used to check levels).
-    async render(samples, sampleRate, t) {
-      const ctx = new OfflineAudioContext(2, samples.length, sampleRate);
+    async render(samples, sampleRate, t) { // samples: one channel, or [left, right]
+      const chans = Array.isArray(samples) ? samples : [samples];
+      const ctx = new OfflineAudioContext(2, chans[0].length, sampleRate);
       const src = ctx.createBufferSource();
-      const buf = ctx.createBuffer(1, samples.length, sampleRate);
-      buf.copyToChannel(samples, 0);
+      const buf = ctx.createBuffer(chans.length, chans[0].length, sampleRate);
+      chans.forEach((ch, k) => buf.copyToChannel(ch, k));
       src.buffer = buf;
       const c = build(ctx, ctx.destination);
       apply(c, t ? { ...DEFAULT, ...t } : null);
-      rawConnect.call(src, c.input);
+      rawConnect.call(src, c.src);
       src.start();
       return ctx.startRendering();
     },

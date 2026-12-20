@@ -386,6 +386,7 @@
     destroy() {
       window.removeEventListener('beforeunload', this.onLeave);
       document.removeEventListener('pointerdown', this.onDocDown);
+      if (this.resizeWatch) this.resizeWatch.disconnect();
       clearTimeout(this.texTimer);
       clearTimeout(this.draftTimer);
       clearTimeout(this.tryTimer);
@@ -595,6 +596,7 @@
     }
 
     onClick(e) {
+      if (window.RBTone) RBTone.wake();
       const pb = e.target.closest('[data-pop]');
       if (pb && this.root.contains(pb)) { this.togglePop(pb.dataset.pop); return; }
       const b = e.target.closest('[data-act]');
@@ -1047,6 +1049,7 @@
     // ---- keyboard ----
     onKey(e) {
       const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+      if (window.RBTone) RBTone.wake();
       const done = () => { e.preventDefault(); e.stopPropagation(); };
       if (ctrl) {
         const lk = k.toLowerCase();
@@ -1154,19 +1157,7 @@
       const cell = col && col.querySelector(`[data-s="${c.s}"]`);
       if (cell) {
         cell.classList.add('is-cur');
-        // The cursor box glides to the new cell instead of jumping.
-        if (this.caret) {
-          const r0 = sheet.getBoundingClientRect(), r1 = cell.getBoundingClientRect();
-          const x = r1.left - r0.left + sheet.scrollLeft - sheet.clientLeft, y = r1.top - r0.top + sheet.scrollTop - sheet.clientTop;
-          const st = this.caret.style;
-          if (!this.caretPlaced) { st.transition = 'none'; this.caretPlaced = true; requestAnimationFrame(() => { st.transition = ''; }); }
-          st.transform = `translate(${x}px, ${y}px)`;
-          st.width = `${r1.width}px`;
-          st.height = `${r1.height}px`;
-          this.caret.classList.remove('is-blink');
-          void this.caret.offsetWidth;
-          this.caret.classList.add('is-blink');
-        }
+        this.placeCaret(cell);
         if (!fromPaint || document.activeElement === sheet) {
           const r = cell.getBoundingClientRect(), sr = sheet.getBoundingClientRect();
           if (r.top < sr.top || r.bottom > sr.bottom || r.left < sr.left || r.right > sr.right) cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -1175,6 +1166,28 @@
       this.paintTools();
       this.paintBoard();
       this.paintStatus();
+    }
+
+    // The cursor box glides to the new cell instead of jumping.
+    placeCaret(cell) {
+      const sheet = this.el.sheet;
+      cell = cell || sheet.querySelector('.ec.is-cur');
+      if (!this.caret || !cell) return;
+      if (!this.resizeWatch && window.ResizeObserver) {
+        // Bars re-wrap when the window or the page around the sheet changes size; keep the box on its cell.
+        this.resizeWatch = new ResizeObserver(() => { this.caretPlaced = false; this.placeCaret(); });
+        this.resizeWatch.observe(sheet);
+      }
+      const r0 = sheet.getBoundingClientRect(), r1 = cell.getBoundingClientRect();
+      const x = r1.left - r0.left + sheet.scrollLeft - sheet.clientLeft, y = r1.top - r0.top + sheet.scrollTop - sheet.clientTop;
+      const st = this.caret.style;
+      if (!this.caretPlaced) { st.transition = 'none'; this.caretPlaced = true; requestAnimationFrame(() => { st.transition = ''; }); }
+      st.transform = `translate(${x}px, ${y}px)`;
+      st.width = `${r1.width}px`;
+      st.height = `${r1.height}px`;
+      this.caret.classList.remove('is-blink');
+      void this.caret.offsetWidth;
+      this.caret.classList.add('is-blink');
     }
 
     paintTools() {
