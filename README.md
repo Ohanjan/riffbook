@@ -8,6 +8,14 @@ A tab player for practice that runs in the browser. Open Guitar Pro, MusicXML or
 
 - **Player:** tab, notation or both; speed 25–150 %; loop a section by dragging across bars; speed trainer that adds a few percent each loop; metronome and count-in; track picker and mute for multi-track files; three sizes.
 - **Adding tabs:** upload `.gp`, `.gp3`–`.gp5`, `.gpx`, MusicXML (`.xml`, `.musicxml`, `.mxl`), Capella (`.capx`) or alphaTex (`.tex`) up to 5 MB, or paste a plain-text tab. Text tabs carry no rhythm, so note lengths are guessed from the spacing; tuning is read from the string names (`D|` on the low string becomes drop D).
+- **Tab editor** (`#/create`, or **Edit tab** on any of your own tabs): type frets into a tab grid or click them on a fretboard, and the score is redrawn underneath as you go.
+  - Note lengths from whole to thirty-second, dots and triplets. Hammer-on/pull-off, slide, bend (whole or half step), vibrato, palm mute, let ring, dead notes, harmonics, ghost notes and ties.
+  - Per-bar time signatures, section names and tempo changes. Add, duplicate, copy, paste and delete bars. Undo and redo.
+  - Each bar shows when it is too short (click the striped gap to fill it with rests) or too long.
+  - Tuning presets for 6, 7 and 8 strings and bass, or tune each string yourself; capo; choice of sound.
+  - Hear each note as you write it; Space plays from the cursor and the grid follows the playback.
+  - Unsaved work is kept in the browser and comes back after a reload. Download as Guitar Pro (`.gp`) or alphaTex.
+  - Guitar Pro and other files open as an editable copy; parts the editor can't show yet (other instruments, second voices, grace notes, repeat signs) are listed first, and the original is never overwritten.
 - **Covers:** each tab is a record. Pick an image or a plain colour for its sleeve; the tab's page takes its colours from the cover (dark covers give a dark page), and the record spins while the tab plays. Images are cropped and re-saved in the browser, so camera data such as location is never stored.
 - **Library:** your songs as a vertical column of sleeves: the one in the middle faces you, the ones above and below tilt away. Scroll, drag, use the arrow keys or the rail to move through them; the page takes the middle record's colours as it arrives, its vinyl slides out and spins, and clicking it opens the tab. Each tab can have a genre (black metal/DSBM, doom, metal, punk, rock, indie, blues, jazz, folk, classical, pop, other), which sets the page's colours when there is no cover, the heading type, film grain for the darker genres, and how fast the record turns.
 - **Lectern:** lessons written for the site (`js/lessons.js` plus the exercises in `js/songs.js`), filtered by level (beginner, intermediate, advanced), category (warm-up, technique, scales, chords, rhythm, theory) and search. Each lesson is an explanation and an exercise to play along with.
@@ -45,6 +53,7 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 | `js/lessons.js` | Lectern lessons |
 | `js/mode.js` | Applies dark mode before the first paint |
 | `js/player.js` | Player, looping, speed trainer, YouTube sync |
+| `js/editor.js` | Tab editor: the grid, fretboard, alphaTex writer and reader |
 | `js/texttab.js` | Plain-text tab to alphaTex |
 | `js/store.js` | Browser storage and practice time |
 | `js/cloud.js` | Supabase sign-in, tabs, files, reports |

@@ -31,6 +31,7 @@
   // ---------- router ----------
   let player = null;
   let spin = null;
+  let editor = null;
   let renderSeq = 0;
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
@@ -41,6 +42,7 @@
     const r = route();
     const seq = ++renderSeq;
     const swap = async () => {
+      if (editor) { editor.destroy(); editor = null; }
       if (player) { player.destroy(); player = null; }
       if (spin) { spin.destroy(); spin = null; }
       if (!['tab', 'library', 'lectern', 'community'].includes(r.name)) Cover.apply(null);
@@ -51,7 +53,7 @@
       if (seq !== renderSeq) return;
       void view.offsetWidth;
       view.classList.add('enter');
-      markNav(r.name);
+      markNav(r.name === 'create' ? 'add' : r.name);
       window.scrollTo(0, 0);
     };
     pluck();
@@ -396,6 +398,7 @@
         <h1>Add a tab</h1>
         <p class="lede">Everything you add is private: only you can open it${signed ? ', on any device you sign in on' : ' in this browser'}.</p>
         <div class="seg seg-large" role="tablist" aria-label="How to add">
+          <a class="seg-link" href="#/create">Write one in the editor</a>
           <button role="tab" aria-selected="true" data-mode="file">Upload a file</button>
           <button role="tab" aria-selected="false" data-mode="text">Paste a text tab</button>
         </div>
@@ -530,6 +533,62 @@
     });
   }
 
+  // ---------- the editor ----------
+  async function create(id, seq) {
+    let item = null, song = null, lost = [], score = null;
+    if (id) {
+      view.innerHTML = '<div class="page-loading"><span class="strings-loader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></div>';
+      try { item = await Store.get(id); } catch (e) { item = null; }
+      if (seq !== renderSeq) return;
+      const mine = item && !item.starter && item.mine !== false;
+      if (!item || (!mine && !item.starter)) {
+        view.innerHTML = `<section class="page-narrow"><h1>Tab not found</h1><p class="lede">Only your own tabs and the starter songs can be opened in the editor.</p><a class="btn" href="#/create">Start a new tab</a></section>`;
+        return;
+      }
+      try {
+        ({ song, lost, score } = item.kind === 'file' ? RBEditor.parseBytes(item.bytes) : RBEditor.parseTex(item.tex || ''));
+        // Saving over a tab must not drop anything from it; if the editor can't hold all of it, save as a new tab instead.
+        if (!lost.length && !RBEditor.lossless(score, song)) lost = ['some of its markings (such as tremolo picking, accents, bend shapes or lyrics)'];
+      } catch (e) {
+        view.innerHTML = `<section class="page-narrow"><h1>This tab can’t be edited</h1><p class="lede">${esc(e.message || 'The editor couldn’t read it.')}</p><a class="btn" href="#/tab/${encodeURIComponent(id)}">Back to the tab</a></section>`;
+        return;
+      }
+      if (!song.title) song.title = item.title || '';
+      if (!song.artist) song.artist = item.artist || '';
+    }
+    const mine = item && !item.starter && item.mine !== false;
+    let mode = mine && item.kind === 'tex' && !lost.length ? 'own' : item ? 'copy' : 'new';
+    view.innerHTML = '<section class="ed-page"></section>';
+    editor = RBEditor.mount(view.firstElementChild, {
+      song: song || undefined,
+      lost,
+      mode,
+      draftKey: `rb.draft.${id || 'new'}`,
+      updated: item && item.updated ? new Date(item.updated).getTime() : 0,
+      signedIn: Store.signedIn(),
+      genre: item && item.genre ? item.genre : '',
+      genreOptions: GENRE_OPTS(item && item.genre ? item.genre : ''),
+      toast,
+      onPlayer: (p) => { player = p; },
+      onSave: async ({ tex, title, artist, asCopy, genre }) => {
+        if (mode === 'own' && !asCopy) {
+          const saved = await Store.save({ ...item, tex, title, artist, raw: null, source: 'editor' });
+          item = { ...item, ...saved };
+          return saved;
+        }
+        const fresh = { kind: 'tex', tex, title, artist, source: 'editor', genre: genre === undefined ? (item && item.genre) || null : genre };
+        // A copy of your own tab keeps its cover; starter songs keep their colour.
+        if (item && mine) ['cover', 'coverThumb', 'palette'].forEach((k) => { if (item[k] !== undefined) fresh[k] = item[k]; });
+        else if (item && item.palette) fresh.palette = item.palette;
+        const saved = await Store.save(fresh);
+        localStorage.removeItem(`rb.draft.${id || 'new'}`);
+        item = saved; mode = 'own'; id = saved.id;
+        history.replaceState(null, '', `#/create/${encodeURIComponent(saved.id)}`);
+        return { ...saved, draftKey: `rb.draft.${saved.id}` };
+      },
+    });
+  }
+
   // ---------- one tab ----------
   async function tab(id, seq) {
     view.innerHTML = '<div class="page-loading"><span class="strings-loader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></div>';
@@ -560,7 +619,9 @@
           <div class="tab-actions">
             ${mine ? '<button class="btn btn-small" data-act="cover">Cover</button>' : ''}
             ${mine ? `<button class="btn btn-small" data-act="video">${item.youtube && item.youtube.id ? 'Change video' : 'Add YouTube video'}</button>` : ''}
-            ${mine ? '<button class="btn btn-small" data-act="edit">Edit</button>' : ''}
+            ${(mine && item.kind === 'tex') || item.starter ? `<a class="btn btn-small" href="#/create/${encodeURIComponent(item.id)}">${mine ? 'Edit tab' : 'Edit a copy'}</a>` : ''}
+            ${mine && item.kind === 'file' ? `<a class="btn btn-small" href="#/create/${encodeURIComponent(item.id)}">Edit a copy</a>` : ''}
+            ${mine ? '<button class="btn btn-small" data-act="edit">Details</button>' : ''}
             ${mine && signed ? `<button class="btn btn-small" data-act="share">${item.public ? 'Sharing: public' : 'Sharing'}</button>` : ''}
             ${mine ? '<button class="btn btn-small btn-quiet" data-act="delete">Delete</button>' : ''}
             ${!mine && item.public && !item.starter ? '<button class="btn btn-small btn-quiet" data-act="report">Report</button>' : ''}
@@ -942,6 +1003,7 @@
     library,
     lectern,
     add,
+    create,
     tab,
     community,
     signin: () => authPage('signin'),

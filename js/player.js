@@ -194,11 +194,11 @@
       api.playerReady.on(() => { this.ready = true; this.setPlayEnabled(true); this.applyState(); if (this.useVideo) this.attachVideoHandler(); });
       api.playerStateChanged.on((e) => this.onState(e));
       api.playerPositionChanged.on((e) => this.onPosition(e));
-      api.playedBeatChanged.on((beat) => this.setBar(beat.voice.bar.index + 1));
+      api.playedBeatChanged.on((beat) => { this.setBar(beat.voice.bar.index + 1); if (this.hooks.onBeat) this.hooks.onBeat(beat); });
       api.playerFinished.on(() => this.onLoopEnd());
       // Drag across beats to pick a section; releasing loops it. A plain click just moves the cursor.
       let dragStart = null;
-      api.beatMouseDown.on((beat) => { dragStart = beat; });
+      api.beatMouseDown.on((beat) => { dragStart = beat; if (this.hooks.onBeatDown) this.hooks.onBeatDown(beat); });
       api.beatMouseMove.on((beat) => { if (dragStart && beat && beat !== dragStart) api.highlightPlaybackRange(dragStart, beat); });
       api.beatMouseUp.on((beat) => {
         const start = dragStart;
@@ -219,6 +219,13 @@
       } catch (e) {
         this.el.loading.innerHTML = `<p class="score-error">This tab couldn’t be opened. ${String(e.message || e).slice(0, 160)}</p>`;
       }
+    }
+
+    // The editor swaps in new text as you type; the sound and settings stay loaded.
+    setTex(tex) {
+      this.item.tex = tex;
+      if (!this.api) return;
+      try { this.api.tex(tex); } catch (e) { /* the error handler shows it */ }
     }
 
     onScore(score) {
