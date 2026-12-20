@@ -13,7 +13,7 @@ A tab player for practice that runs in the browser. Open Guitar Pro, MusicXML or
   - Per-bar time signatures, section names and tempo changes. Add, duplicate, copy, paste and delete bars. Undo and redo.
   - Each bar shows when it is too short (click the striped gap to fill it with rests) or too long.
   - Instrument: acoustic guitar (steel or nylon, with room sound) or electric guitar (6, 7 or 8 strings, clean or through a Crunch, Lead or Metal amp with gain, bass, middle, treble and room controls). Tuning presets per string count or your own tuning; capo.
-  - The tone is worked out in the browser (`js/tone.js`): the synth plays a clean guitar into an amp curve, tone stack and speaker cabinet. It's saved with the tab as a comment line, so the tab page plays it the same way.
+  - The tone is worked out in the browser (`js/tone.js`): the synth plays a clean guitar into a pre-gain and soft-clipping stage (two for Lead and Metal), the amp's own mid curve, a tone stack and a steep speaker-cabinet roll-off, then widening, echo (Lead) and room. Levels are matched so switching sounds doesn't jump in volume, and a soft clipper keeps peaks below full scale. Notes you write are previewed through the same synth and amp. It's saved with the tab as a comment line, so the tab page plays it the same way.
   - Hear each note as you write it; Space plays from the cursor and the grid follows the playback.
   - Unsaved work is kept in the browser and comes back after a reload. Download as Guitar Pro (`.gp`) or alphaTex.
   - Guitar Pro and other files open as an editable copy; parts the editor can't show yet (other instruments, second voices, grace notes, repeat signs) are listed first, and the original is never overwritten.

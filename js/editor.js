@@ -367,6 +367,7 @@
       this.lastDigit = null;
       this.dirty = false;
       this.hear = localStorage.getItem('rb.ed.hear') !== 'off';
+      this.showScore = localStorage.getItem('rb.ed.score') === 'on';
       this.lastAmp = this.song.tone.drive !== 'clean' ? this.song.tone.drive : 'lead';
       this.draftKey = opts.draftKey;
       this.restoreDraft();
@@ -508,9 +509,9 @@
             <div class="ed-board" data-el="board"></div>
           </div>
 
-          <div class="ed-preview">
-            <span class="ed-label">Score</span>
-            <div data-el="player"></div>
+          <div class="ed-preview${this.showScore ? '' : ' is-folded'}" data-el="preview">
+            <button class="ed-fold" data-act="fold" aria-expanded="${this.showScore}">${ICON.down}<span>Sheet music</span></button>
+            <div class="ed-preview-body" data-el="player"></div>
           </div>
         </div>
         <dialog class="dlg dlg-inst" data-el="dlg"></dialog>`;
@@ -615,6 +616,12 @@
         case 'pasteBar': this.pasteBar(); close(); break;
         case 'delBar': this.delBar(); close(); break;
         case 'inst': this.openInstrument(false); break;
+        case 'fold':
+          this.showScore = !this.showScore;
+          localStorage.setItem('rb.ed.score', this.showScore ? 'on' : 'off');
+          this.el.preview.classList.toggle('is-folded', !this.showScore);
+          b.setAttribute('aria-expanded', String(this.showScore));
+          break;
         case 'save': this.save(false); break;
         case 'saveCopy': this.closePops(); this.save(true); break;
         case 'exportGp': this.closePops(); this.exportGp(); break;
@@ -643,6 +650,9 @@
         const list = TUNINGS[n] || [];
         const amps = window.RBTone ? RBTone.AMPS : {};
         const driven = s.inst === 'electric' && t.drive !== 'clean';
+        // Keep focus on the same control after redrawing, so keyboard users don't lose their place.
+        const fa = d.contains(document.activeElement) ? document.activeElement : null;
+        const fk = fa && (fa.dataset.knob ? `[data-knob="${fa.dataset.knob}"]` : fa.dataset.i ? `[data-i="${fa.dataset.i}"]${fa.dataset.v != null ? `[data-v="${fa.dataset.v}"]` : ''}` : null);
         d.innerHTML = `<form method="dialog" class="dlg-form inst-form">
           <h2>${first ? 'What are you writing for?' : 'Instrument and sound'}</h2>
           <div class="inst-pick" role="radiogroup" aria-label="Instrument">
@@ -669,6 +679,7 @@
             <button type="button" class="btn" data-i="try">Hear it</button>
           </div>
         </form>`;
+        if (fk) { const n = d.querySelector(fk); if (n) n.focus({ preventScroll: true }); }
       };
       const change = (fn) => {
         this.edit(fn);
@@ -733,13 +744,45 @@
     // A short power-chord riff through the current sound.
     tryTone() {
       clearTimeout(this.tryTimer);
+      (this.riffTimers || []).forEach(clearTimeout);
       this.tryTimer = setTimeout(() => {
-        const s = this.song, n = s.tuning.length, base = s.tuning[n - 1] + (s.capo || 0);
-        const chord = (f) => [base + f, base + f + 7, base + f + 12].slice(0, Math.min(3, n));
-        Pluck.play(chord(0));
-        setTimeout(() => Pluck.play(chord(3)), 380);
-        setTimeout(() => Pluck.play(chord(5)), 760);
+        const s = this.song, n = s.tuning.length, low = n - 1;
+        const chord = (f, pm) => {
+          const notes = {};
+          [0, 2, 2].slice(0, Math.min(3, n)).forEach((add, k) => { notes[low - k] = pm ? { f: f + add, pm: 1 } : { f: f + add }; });
+          return { d: 8, notes };
+        };
+        const riff = [chord(0, 1), chord(0, 1), chord(0), chord(3), chord(5)];
+        const at = [0, 170, 340, 720, 1100];
+        if (this.canHear()) this.riffTimers = riff.map((bt, k) => setTimeout(() => this.hearBeat(bt), at[k]));
+        else this.riffTimers = riff.map((bt, k) => setTimeout(() => Pluck.play(this.midisOf(bt)), at[k]));
       }, 120);
+    }
+
+    // Notes are heard through the same synth and amp as playback, so what you hear while writing is what plays.
+    canHear() {
+      const p = this.player;
+      return !!(p && p.ready && p.api && typeof p.api.playBeat === 'function' && !p.playing);
+    }
+    hearBeat(bt) {
+      const s = this.song;
+      const key = JSON.stringify([s.tuning, s.capo, s.inst, s.tone.drive, s.tone.nylon, bt.notes]);
+      this.heard = this.heard || new Map();
+      let beat = this.heard.get(key);
+      if (!beat) {
+        try {
+          const one = { ...s, title: '', artist: '', tempo: 120, bars: [{ ts: [4, 4], tempo: null, section: '', beats: [{ d: 2, dots: 0, tu: 0, notes: bt.notes }] }] };
+          beat = readTex(RBTone.playTex(toTex(one))).tracks[0].staves[0].bars[0].voices[0].beats[0];
+        } catch (e) { beat = null; }
+        if (this.heard.size > 300) this.heard.clear();
+        if (beat) this.heard.set(key, beat);
+      }
+      if (beat) this.player.api.playBeat(beat);
+      else Pluck.play(this.midisOf(bt));
+    }
+    midisOf(bt) {
+      const s = this.song;
+      return Object.entries(bt.notes).filter(([, n]) => !n.x).map(([r, n]) => s.tuning[r] + (s.capo || 0) + n.f + (n.nh ? 12 : 0));
     }
 
     // ---- editing ----
@@ -819,6 +862,7 @@
         const other = Object.values(bt.notes)[0];
         if (!bt.notes[c.s] && other) BEAT_FX.forEach((p) => { if (other[p]) n[p] = 1; });
         bt.notes[c.s] = n;
+        this.pop = { ...c };
       }, { noUndo: combine });
       this.audition([c.s]);
     }
@@ -984,14 +1028,20 @@
 
     audition(rows) {
       if (!this.hear) return;
-      const bt = this.curBeat(), s = this.song;
-      const midis = (rows || Object.keys(bt.notes).map(Number)).map((r) => {
+      const bt = this.curBeat();
+      // Just the notes asked for, with what changes their sound (palm mute, harmonic, dead note).
+      const notes = {};
+      (rows || Object.keys(bt.notes).map(Number)).forEach((r) => {
         const n = bt.notes[r];
-        if (!n || n.x) return null;
+        if (!n) return;
         const f = n.t ? (this.prevFret(this.cur.b, this.cur.i, r) || 0) : n.f;
-        return s.tuning[r] + (s.capo || 0) + f + (n.nh ? 12 : 0);
-      }).filter((m) => m != null);
-      if (midis.length) Pluck.play(midis);
+        const one = { f };
+        ['pm', 'nh', 'x'].forEach((p) => { if (n[p]) one[p] = 1; });
+        notes[r] = one;
+      });
+      if (!Object.keys(notes).length) return;
+      if (this.canHear()) this.hearBeat({ d: 4, notes });
+      else { const m = this.midisOf({ notes }); if (m.length) Pluck.play(m); }
     }
 
     // ---- keyboard ----
@@ -1070,8 +1120,26 @@
           <div class="eb-top"><span class="eb-n">${b + 1}</span>${showTs ? `<span class="eb-ts">${ts[0]}/${ts[1]}</span>` : ''}${marks.join('')}</div>
           <div class="eb-body">${b === 0 ? `<div class="eb-tun">${s.tuning.map((m) => `<span>${pitchName(m)}</span>`).join('')}</div>` : ''}${beats}${gap}</div>
         </div>`;
-      }).join('');
-      this.el.sheet.innerHTML = html;
+      });
+      // Only bars whose drawing changed are replaced, so the sheet doesn't rebuild under the cursor.
+      const sheet = this.el.sheet, prev = this.barHtml;
+      if (!prev || prev.length !== html.length || !sheet.contains(this.caret)) {
+        sheet.innerHTML = html.join('');
+        this.caret = this.caret || document.createElement('div');
+        this.caret.className = 'ed-caret';
+        this.caret.setAttribute('aria-hidden', 'true');
+        sheet.appendChild(this.caret);
+        this.caretPlaced = false;
+      } else {
+        const els = sheet.querySelectorAll(':scope > .eb');
+        html.forEach((h, k) => { if (h !== prev[k] && els[k]) els[k].outerHTML = h; });
+      }
+      this.barHtml = html;
+      if (this.pop) {
+        const p = sheet.querySelector(`.ec[data-b="${this.pop.b}"][data-i="${this.pop.i}"][data-s="${this.pop.s}"] b`);
+        if (p) p.classList.add('is-pop');
+        this.pop = null;
+      }
       this.cursorMoved(true);
     }
 
@@ -1086,6 +1154,19 @@
       const cell = col && col.querySelector(`[data-s="${c.s}"]`);
       if (cell) {
         cell.classList.add('is-cur');
+        // The cursor box glides to the new cell instead of jumping.
+        if (this.caret) {
+          const r0 = sheet.getBoundingClientRect(), r1 = cell.getBoundingClientRect();
+          const x = r1.left - r0.left + sheet.scrollLeft - sheet.clientLeft, y = r1.top - r0.top + sheet.scrollTop - sheet.clientTop;
+          const st = this.caret.style;
+          if (!this.caretPlaced) { st.transition = 'none'; this.caretPlaced = true; requestAnimationFrame(() => { st.transition = ''; }); }
+          st.transform = `translate(${x}px, ${y}px)`;
+          st.width = `${r1.width}px`;
+          st.height = `${r1.height}px`;
+          this.caret.classList.remove('is-blink');
+          void this.caret.offsetWidth;
+          this.caret.classList.add('is-blink');
+        }
         if (!fromPaint || document.activeElement === sheet) {
           const r = cell.getBoundingClientRect(), sr = sheet.getBoundingClientRect();
           if (r.top < sr.top || r.bottom > sr.bottom || r.left < sr.left || r.right > sr.right) cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });

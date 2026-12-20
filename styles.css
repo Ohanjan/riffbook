@@ -887,7 +887,16 @@ body::after {
 .ed-label { display: block; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-2); margin-bottom: 10px; }
 .ed-board-wrap { margin-top: 24px; }
 .ed-board-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.ed-preview { margin-top: 30px; }
+.ed-preview { margin-top: 26px; border-top: 1px solid var(--rule); }
+.ed-fold {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 14px 0; border: 0; background: none; cursor: pointer; color: var(--ink-2);
+  font: inherit; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; text-align: left;
+}
+.ed-fold:hover { color: var(--ink); }
+.ed-fold svg { transition: transform 0.2s var(--ease); }
+.ed-preview.is-folded .ed-fold svg { transform: rotate(-90deg); }
+/* Folded, the score stays loaded (it plays the tab) but takes no room. The player controls stay at the bottom. */
+.ed-preview.is-folded .player-main, .ed-preview.is-folded .video-side { height: 0; overflow: hidden; margin: 0; padding: 0; border: 0; }
 
 /* Instrument dialog */
 .dlg-inst { width: min(640px, calc(100vw - 32px)); }
@@ -937,6 +946,7 @@ body::after {
 .eb.is-over .eb-body { border-right-color: var(--sheet-accent); box-shadow: inset -3px 0 0 var(--sheet-accent); }
 .eb.is-curbar .eb-n { text-decoration: underline; text-underline-offset: 3px; }
 .ebt { flex: none; display: grid; grid-template-rows: 16px repeat(var(--n), 20px) 24px; position: relative; }
+.ebt { transition: background-color 0.12s; }
 .ebt.is-curcol { background: color-mix(in srgb, var(--sheet-accent) 9%, transparent); }
 .ebt.is-play { background: color-mix(in srgb, var(--sheet-accent) 26%, transparent); }
 .ebt-fx { font-size: 9px; font-weight: 800; letter-spacing: 0.06em; text-align: center; align-self: end; opacity: 0.8; }
@@ -944,10 +954,20 @@ body::after {
 .ec b {
   background: var(--sheet); padding: 0 2px; font-size: 13px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.ec.is-cur::after { content: ''; position: absolute; inset: 1px 2px; box-shadow: inset 0 0 0 1.5px var(--sheet-accent); pointer-events: none; }
-.ed-sheet:focus .ec.is-cur::after { animation: caret 1.1s steps(1) infinite; }
-@keyframes caret { 50% { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sheet-accent) 35%, transparent); } }
+/* One cursor box for the whole sheet; it glides from cell to cell. */
+.ed-sheet { position: relative; }
+.ed-caret {
+  position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; box-sizing: border-box; margin: 1px 2px; translate: -2px -1px;
+  box-shadow: inset 0 0 0 1.5px var(--sheet-accent); border-radius: 2px;
+  transition: transform 0.11s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.11s, height 0.11s;
+}
+.ed-sheet:focus .ed-caret.is-blink { animation: caret 1.1s 0.6s steps(1) infinite; }
+@keyframes caret { 50% { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sheet-accent) 30%, transparent); } }
+.ec b { transition: color 0.12s; }
 .ec.is-cur b { color: var(--sheet-accent); }
+.ec b.is-pop { animation: note-pop 0.22s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes note-pop { from { transform: scale(0.5); opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .ed-caret { transition: none; } .ec b.is-pop { animation: none; } }
 .est { position: relative; --fl: 0; }
 .est::before { content: ''; position: absolute; left: 50%; top: 3px; height: 15px; border-left: 1.5px solid var(--sheet-ink); }
 .est.d1::before { display: none; }
@@ -985,7 +1005,8 @@ body::after {
 .fb-f.inlay::before { content: ''; position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--rule); top: 50%; left: 50%; translate: -50% -50%; }
 .fb-f i { position: relative; width: 20px; height: 20px; border-radius: 50%; transition: background 0.15s, box-shadow 0.15s, transform 0.15s; }
 .fb-f:hover i { box-shadow: inset 0 0 0 2px var(--ink); }
-.fb-f.on i { background: var(--accent); box-shadow: none; transform: scale(1.05); }
+.fb-f.on i { background: var(--accent); box-shadow: none; transform: scale(1.05); animation: dot-in 0.18s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes dot-in { from { transform: scale(0.3); } }
 .fb-f:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 
