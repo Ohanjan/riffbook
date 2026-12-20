@@ -966,6 +966,20 @@ body::after {
 .ebt { flex: none; display: grid; grid-template-rows: 16px repeat(var(--n), 20px) 24px; position: relative; }
 .ebt { transition: background-color 0.12s; }
 .ebt.is-curcol { background: color-mix(in srgb, var(--sheet-accent) 9%, transparent); }
+/* Selection: a tinted band across the chosen beats; selected bars get a marked number. */
+.ebt.is-sel { background: color-mix(in srgb, var(--sheet-accent) 22%, transparent); }
+.ebt.is-sel.is-curcol { background: color-mix(in srgb, var(--sheet-accent) 30%, transparent); }
+.eb-top { cursor: pointer; }
+.eb-top:hover .eb-n { text-decoration: underline; text-underline-offset: 3px; }
+.eb.is-selbar .eb-n { background: var(--sheet-accent); color: var(--sheet); padding: 0 5px; text-decoration: none; }
+.ed-selbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; padding: 6px 8px;
+  border: 1px solid var(--sheet-accent); background: color-mix(in srgb, var(--accent) 8%, var(--paper)); animation: rise 0.18s var(--ease) both;
+}
+.ed-selbar[hidden] { display: none; }
+.ed-selbar-n { font-size: 13px; font-weight: 700; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.ed-selbar .ed-tool { height: 32px; margin-right: 0; }
+.ed-selbar .linklike { margin-left: auto; font-size: 13px; }
 .ebt.is-play { background: color-mix(in srgb, var(--sheet-accent) 26%, transparent); }
 .ebt-fx { font-size: 9px; font-weight: 800; letter-spacing: 0.06em; text-align: center; align-self: end; opacity: 0.8; }
 /* Each cell draws its own piece of string as a real border, which stays crisp at every zoom and display scale. */

@@ -1,13 +1,13 @@
 // Offline copy of the site itself. Tabs live in IndexedDB or the account, not here.
 // Change CACHE after editing any file listed below so browsers fetch the new versions.
-const CACHE = 'riffbook-34';
+const CACHE = 'riffbook-35';
 // The big sound bank lives in its own cache, so a new release doesn't make everyone download it again.
 const SOUNDS = 'riffbook-sounds-1';
 const FILES = [
-  './', 'index.html', 'styles.css?v=34', 'manifest.webmanifest', 'icons/mark.svg',
+  './', 'index.html', 'styles.css?v=35', 'manifest.webmanifest', 'icons/mark.svg',
   'privacy.html', 'terms.html', 'copyright.html', 'credits.html', 'legal.js',
   'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2',
-  'js/config.js?v=34', 'js/cloud.js?v=34', 'js/store.js?v=34', 'js/songs.js?v=34', 'js/lessons.js?v=34', 'js/mode.js?v=34', 'js/texttab.js?v=34', 'js/cover.js?v=34', 'js/tone.js?v=34', 'js/player.js?v=34', 'js/editor.js?v=34', 'js/app.js?v=34',
+  'js/config.js?v=35', 'js/cloud.js?v=35', 'js/store.js?v=35', 'js/songs.js?v=35', 'js/lessons.js?v=35', 'js/mode.js?v=35', 'js/texttab.js?v=35', 'js/cover.js?v=35', 'js/tone.js?v=35', 'js/player.js?v=35', 'js/editor.js?v=35', 'js/app.js?v=35',
   'vendor/alphatab/alphaTab.min.js', 'vendor/alphatab/font/Bravura.woff2', 'vendor/alphatab/font/Bravura.woff',
   'vendor/alphatab/soundfont/sonivox.sf2',
 ];

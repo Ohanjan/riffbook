@@ -493,6 +493,10 @@
                   <dt>I</dt><dd>Insert a beat</dd>
                   <dt>Enter</dt><dd>Hear this beat</dd>
                   <dt>Space</dt><dd>Play from here, or stop</dd>
+                  <dt>Drag, Shift</dt><dd>Drag across beats, or Shift+click or Shift+arrows, to select. Click a bar number for the whole bar.</dd>
+                  <dt>Ctrl A</dt><dd>Select everything</dd>
+                  <dt>Alt ↑ ↓</dt><dd>Move the selected notes a fret up or down</dd>
+                  <dt>Esc</dt><dd>Deselect</dd>
                   <dt>Ctrl Z, Ctrl Y</dt><dd>Undo, redo</dd>
                   <dt>Ctrl S</dt><dd>Save</dd>
                 </dl>
@@ -502,6 +506,16 @@
 
           <div class="ed-sheet" data-el="sheet" tabindex="0" role="application" aria-label="Tab. Arrow keys move, number keys write frets." aria-describedby="edStatus"></div>
           <p class="ed-status" id="edStatus" data-el="status" aria-live="polite"></p>
+          <div class="ed-selbar" data-el="selbar" hidden>
+            <span class="ed-selbar-n" data-el="selCount"></span>
+            <button class="ed-tool" data-act="fx" data-v="pm" aria-pressed="false">Palm mute</button>
+            <button class="ed-tool" data-act="fx" data-v="lr" aria-pressed="false">Let ring</button>
+            <button class="ed-tool" data-act="copySel">Copy</button>
+            <button class="ed-tool" data-act="clearSel">Clear notes</button>
+            <button class="ed-tool" data-act="moveSel" data-v="1" title="Every selected note one fret higher (Alt+Up)">Fret +1</button>
+            <button class="ed-tool" data-act="moveSel" data-v="-1" title="Every selected note one fret lower (Alt+Down)">Fret −1</button>
+            <button class="linklike" data-act="deselect">Deselect</button>
+          </div>
 
           <div class="ed-board-wrap">
             <div class="ed-board-head">
@@ -560,17 +574,9 @@
       });
       el.hear.addEventListener('change', () => { this.hear = el.hear.checked; localStorage.setItem('rb.ed.hear', this.hear ? 'on' : 'off'); });
       el.sheet.addEventListener('keydown', (e) => this.onKey(e));
-      el.sheet.addEventListener('pointerdown', (e) => {
-        const c = e.target.closest('[data-s]');
-        const gap = e.target.closest('.eb-gap');
-        if (gap) { e.preventDefault(); this.fillGap(Number(gap.dataset.b)); el.sheet.focus({ preventScroll: true }); return; }
-        if (!c) return;
-        e.preventDefault();
-        this.cur = { b: Number(c.dataset.b), i: Number(c.dataset.i), s: Number(c.dataset.s) };
-        this.lastDigit = null;
-        this.cursorMoved();
-        el.sheet.focus({ preventScroll: true });
-      });
+      el.sheet.addEventListener('pointerdown', (e) => this.sheetDown(e));
+      el.sheet.addEventListener('pointermove', (e) => this.sheetMove(e));
+      ['pointerup', 'pointercancel'].forEach((t) => el.sheet.addEventListener(t, () => { this.drag = null; }));
       // Fretboard: several fingers at once, or a drag across the strings, build a chord on the current beat.
       el.board.addEventListener('pointerdown', (e) => this.boardDown(e));
       el.board.addEventListener('pointermove', (e) => this.boardMove(e));
@@ -583,7 +589,8 @@
         this.audition();
       });
       this.root.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && this.root.querySelector('.ed-pop:not([hidden])')) { e.preventDefault(); this.closePops(); el.sheet.focus({ preventScroll: true }); }
+        if (e.key === 'Escape' && this.root.querySelector('.ed-pop:not([hidden])')) { e.preventDefault(); this.closePops(); el.sheet.focus({ preventScroll: true }); return; }
+        if (e.key === 'Escape' && this.sel) { e.preventDefault(); this.deselect(); }
       });
     }
 
@@ -628,6 +635,10 @@
         case 'dupBar': this.dupBar(); close(); break;
         case 'copyBar': this.copyBar(); close(); break;
         case 'pasteBar': this.pasteBar(); close(); break;
+        case 'copySel': this.copySel(); keep(); break;
+        case 'clearSel': this.rest(); keep(); break;
+        case 'moveSel': this.moveFrets(Number(b.dataset.v)); keep(); break;
+        case 'deselect': this.deselect(); keep(); break;
         case 'delBar': this.delBar(); close(); break;
         case 'inst': this.openInstrument(false); break;
         case 'fold':
@@ -807,6 +818,8 @@
     }
     edit(fn, opts) {
       if (!(opts && opts.noUndo)) this.snapshot();
+      // Edits that add or remove beats shift positions, so the selection goes; edits on it keep it.
+      if (!(opts && opts.keepSel)) this.sel = null;
       fn(this.song);
       this.clampCursor();
       this.touched(true);
@@ -822,6 +835,7 @@
     }
     restoreFrom(json) {
       const o = JSON.parse(json);
+      this.sel = null;
       // The title and artist have their own undo in the text boxes; leave them as typed.
       o.song.title = this.song.title; o.song.artist = this.song.artist;
       this.song = o.song; this.cur = o.cur;
@@ -898,16 +912,20 @@
       this.lastDigit = { ...c, t: now };
       this.setNote(d);
     }
-    setDur(d) { this.edit(() => { this.curBeat().d = d; }); }
+    setDur(d) { this.edit(() => { this.selBeats().forEach((bt) => { bt.d = d; }); }, { keepSel: true }); }
     stepDur(dir) {
       const k = DURS.indexOf(this.curBeat().d);
       const next = DURS[Math.max(0, Math.min(DURS.length - 1, k + dir))];
-      if (next !== this.curBeat().d) this.setDur(next);
+      if (next !== this.curBeat().d || this.sel) this.setDur(next);
     }
-    toggleDot() { this.edit(() => { const bt = this.curBeat(); bt.dots = bt.dots ? 0 : 1; }); }
-    toggleTriplet() { this.edit(() => { const bt = this.curBeat(); bt.tu = bt.tu ? 0 : 3; }); }
-    rest() { if (Object.keys(this.curBeat().notes).length) this.edit(() => { this.curBeat().notes = {}; }); }
+    toggleDot() { const on = !this.selBeats().every((bt) => bt.dots); this.edit(() => { this.selBeats().forEach((bt) => { bt.dots = on ? 1 : 0; }); }, { keepSel: true }); }
+    toggleTriplet() { const on = !this.selBeats().every((bt) => bt.tu); this.edit(() => { this.selBeats().forEach((bt) => { bt.tu = on ? 3 : 0; }); }, { keepSel: true }); }
+    rest() {
+      if (!this.selBeats().some((bt) => Object.keys(bt.notes).length)) return;
+      this.edit(() => { this.selBeats().forEach((bt) => { bt.notes = {}; }); }, { keepSel: true });
+    }
     toggleFx(p) {
+      if (this.sel) { this.fxOnSel(p); return; }
       const bt = this.curBeat(), c = this.cur;
       const n = bt.notes[c.s];
       if (BEAT_FX.includes(p)) {
@@ -1022,11 +1040,39 @@
         c.b++; c.i = 0;
       });
     }
-    copyBar() { this.clip = clone(this.curBar().beats); this.say(`Copied bar ${this.cur.b + 1}.`); }
+    copyBar() { this.clip = { bars: [clone(this.curBar().beats)] }; this.say(`Copied bar ${this.cur.b + 1}.`); }
+    // Whole bars are copied as bars; a run of beats is copied as beats.
+    copySel() {
+      if (!this.sel) { this.copyBar(); return; }
+      const [lo, hi] = this.selRange(), s = this.song;
+      const whole = lo.i === 0 && hi.i === s.bars[hi.b].beats.length - 1;
+      if (whole) {
+        this.clip = { bars: s.bars.slice(lo.b, hi.b + 1).map((b) => clone(b.beats)) };
+        this.say(lo.b === hi.b ? `Copied bar ${lo.b + 1}.` : `Copied bars ${lo.b + 1}–${hi.b + 1}.`);
+      } else {
+        this.clip = { beats: this.selPositions().map(({ b, i }) => clone(s.bars[b].beats[i])) };
+        this.say(`Copied ${this.clip.beats.length} beats. Ctrl+V puts them in at the cursor.`);
+      }
+    }
     pasteBar() {
-      if (!this.clip) { this.say('Copy a bar first.'); return; }
-      const beats = clone(this.clip);
-      this.edit(() => { this.curBar().beats = beats; this.cur.i = 0; });
+      if (!this.clip) { this.say('Copy a bar or a selection first.'); return; }
+      const c = this.cur, clip = clone(this.clip);
+      if (clip.bars) {
+        // Bars paste over the bar at the cursor and the ones after it, adding bars at the end if needed.
+        this.edit((s) => {
+          clip.bars.forEach((beats, k) => {
+            const at = c.b + k;
+            if (s.bars[at]) s.bars[at].beats = beats;
+            else s.bars.push({ ts: null, tempo: null, section: '', beats });
+          });
+        });
+        this.sel = { a: { b: c.b, i: 0 }, z: { b: c.b + clip.bars.length - 1, i: this.song.bars[c.b + clip.bars.length - 1].beats.length - 1 } };
+        c.i = 0;
+      } else {
+        this.edit(() => { this.curBar().beats.splice(c.i, 0, ...clip.beats); });
+        this.sel = { a: { b: c.b, i: c.i }, z: { b: c.b, i: c.i + clip.beats.length - 1 } };
+      }
+      this.cursorMoved();
     }
     delBar() {
       const c = this.cur;
@@ -1038,6 +1084,151 @@
         if (c.b >= s.bars.length) c.b = s.bars.length - 1;
         c.i = 0;
       });
+    }
+
+    // ---- selection ----
+    // A run of beats, possibly across bars. a is where it started, z where it ends (the cursor).
+    selRange() {
+      const { a, z } = this.sel;
+      return (a.b < z.b || (a.b === z.b && a.i <= z.i)) ? [a, z] : [z, a];
+    }
+    selPositions() {
+      if (!this.sel) return [{ b: this.cur.b, i: this.cur.i }];
+      const [lo, hi] = this.selRange(), out = [];
+      for (let b = lo.b; b <= hi.b; b++) {
+        const n = this.song.bars[b].beats.length;
+        for (let i = b === lo.b ? lo.i : 0; i <= (b === hi.b ? Math.min(hi.i, n - 1) : n - 1); i++) out.push({ b, i });
+      }
+      return out;
+    }
+    selBeats() { return this.selPositions().map(({ b, i }) => this.song.bars[b].beats[i]); }
+    validSel() {
+      const s = this.sel;
+      if (!s) return;
+      const ok = (p) => this.song.bars[p.b] && p.i < this.song.bars[p.b].beats.length;
+      if (!ok(s.a) || !ok(s.z) || (s.a.b === s.z.b && s.a.i === s.z.i && !s.bars)) this.sel = null;
+    }
+    deselect() { this.sel = null; this.cursorMoved(); }
+    selectAll() {
+      const s = this.song, last = s.bars.length - 1;
+      this.sel = { a: { b: 0, i: 0 }, z: { b: last, i: s.bars[last].beats.length - 1 }, bars: true };
+      this.cur.b = last; this.cur.i = s.bars[last].beats.length - 1;
+      this.cursorMoved();
+    }
+    selectBars(from, to) {
+      const lo = Math.min(from, to), hi = Math.max(from, to);
+      this.sel = { a: { b: lo, i: 0 }, z: { b: hi, i: this.song.bars[hi].beats.length - 1 }, bars: true, from };
+      this.cur.b = to; this.cur.i = to === hi ? this.song.bars[hi].beats.length - 1 : 0;
+      this.cursorMoved();
+    }
+    // Shift+arrows: grow or shrink the selection a beat at a time (with Ctrl, to the end of the bar).
+    extendSel(dir, wholeBar) {
+      const c = this.cur, s = this.song;
+      if (!this.sel) this.sel = { a: { b: c.b, i: c.i }, z: { b: c.b, i: c.i } };
+      let { b, i } = c;
+      if (wholeBar) {
+        if (dir > 0) { if (i === s.bars[b].beats.length - 1 && b < s.bars.length - 1) b++; i = s.bars[b].beats.length - 1; }
+        else { if (i === 0 && b > 0) b--; i = 0; }
+      } else if (dir > 0) {
+        if (i < s.bars[b].beats.length - 1) i++; else if (b < s.bars.length - 1) { b++; i = 0; }
+      } else if (i > 0) i--; else if (b > 0) { b--; i = s.bars[b].beats.length - 1; }
+      c.b = b; c.i = i;
+      this.sel.z = { b, i };
+      this.sel.bars = false;
+      this.validSel();
+      this.cursorMoved();
+    }
+    // Effects on a selection: on for every note if any is missing it, otherwise off for all.
+    fxOnSel(p) {
+      const beats = this.selBeats().filter((bt) => Object.keys(bt.notes).length);
+      const notes = beats.flatMap((bt) => Object.values(bt.notes));
+      if (!notes.length) { this.say('There are no notes in the selection yet.'); return; }
+      if (p === 'b') {
+        const first = notes[0].b;
+        const next = first === 4 ? 2 : first ? 0 : 4;
+        this.edit(() => { notes.forEach((n) => { if (n.x) return; if (next) n.b = next; else delete n.b; }); }, { keepSel: true });
+        return;
+      }
+      const on = !notes.every((n) => n[p]);
+      this.edit(() => {
+        this.selPositions().forEach(({ b, i }) => {
+          Object.entries(this.song.bars[b].beats[i].notes).forEach(([r, n]) => {
+            if (!on) { delete n[p]; return; }
+            n[p] = 1;
+            if (p === 'x') delete n.t;
+            if (p === 't') { delete n.x; const pf = this.prevFret(b, i, Number(r)); if (pf != null) n.f = pf; }
+          });
+        });
+      }, { keepSel: true });
+      const name = (FX.find((f) => f.p === p) || {}).label || p;
+      this.say(`${name} ${on ? 'on' : 'off'} for ${beats.length} beat${beats.length === 1 ? '' : 's'}.`);
+    }
+    // Alt+Up/Down: the selected notes (or the note at the cursor) move a fret.
+    moveFrets(d) {
+      const notes = this.sel ? this.selBeats().flatMap((bt) => Object.values(bt.notes)) : [this.curBeat().notes[this.cur.s]].filter(Boolean);
+      const real = notes.filter((n) => !n.x && !n.t);
+      if (!real.length) { this.say(this.sel ? 'There are no notes in the selection yet.' : 'Write a note here first.'); return; }
+      if (real.some((n) => n.f + d < 0 || n.f + d > MAX_FRET)) { this.say(d > 0 ? `A note is already at fret ${MAX_FRET}.` : 'A note is already open (fret 0).'); return; }
+      this.edit(() => { real.forEach((n) => { n.f += d; }); }, { keepSel: true });
+      if (!this.sel) this.audition([this.cur.s]);
+    }
+    // Mouse: drag across beats to select. Bar numbers select whole bars.
+    beatAt(x, y) {
+      const el = document.elementFromPoint(x, y);
+      if (!el || !this.el.sheet.contains(el)) return null;
+      const col = el.closest('.ebt');
+      if (col) return { b: Number(col.dataset.b), i: Number(col.dataset.i), s: el.closest('[data-s]') ? Number(el.closest('[data-s]').dataset.s) : null };
+      const bar = el.closest('.eb');
+      return bar ? { b: Number(bar.dataset.b), bar: true } : null;
+    }
+    sheetDown(e) {
+      const el = this.el.sheet;
+      if (window.RBTone) RBTone.wake();
+      const gap = e.target.closest('.eb-gap');
+      if (gap) { e.preventDefault(); this.fillGap(Number(gap.dataset.b)); el.focus({ preventScroll: true }); return; }
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const top = e.target.closest('.eb-top');
+      if (top) {
+        e.preventDefault();
+        const b = Number(top.closest('.eb').dataset.b), sel = this.sel;
+        if (e.shiftKey && sel) this.selectBars(sel.bars && sel.from != null ? sel.from : this.selRange()[0].b, b);
+        else if (e.pointerType !== 'mouse' && sel && sel.bars && sel.from != null && !(sel.a.b === b && sel.z.b === b)) this.selectBars(sel.from, b);
+        else if (sel && sel.bars && sel.a.b === b && sel.z.b === b && e.pointerType !== 'mouse') this.deselect();
+        else this.selectBars(b, b);
+        if (e.pointerType !== 'touch') this.drag = { bars: true, from: b, id: e.pointerId };
+        el.focus({ preventScroll: true });
+        return;
+      }
+      const c = e.target.closest('[data-s]');
+      if (!c) return;
+      e.preventDefault();
+      const at = { b: Number(c.dataset.b), i: Number(c.dataset.i) };
+      if (e.shiftKey) {
+        const anchor = this.sel ? this.sel.a : { b: this.cur.b, i: this.cur.i };
+        this.sel = { a: anchor, z: at };
+      } else this.sel = null;
+      this.cur = { ...at, s: Number(c.dataset.s) };
+      this.lastDigit = null;
+      this.validSel();
+      this.cursorMoved();
+      // Only a mouse or pen drags to select; a finger scrolls the sheet.
+      if (e.pointerType !== 'touch') this.drag = { anchor: this.sel ? this.sel.a : at, id: e.pointerId };
+      try { el.setPointerCapture(e.pointerId); } catch (err) { /* gone */ }
+      el.focus({ preventScroll: true });
+    }
+    sheetMove(e) {
+      const d = this.drag;
+      if (!d || d.id !== e.pointerId) return;
+      if (e.pointerType === 'mouse' && !(e.buttons & 1)) { this.drag = null; return; }
+      const hit = this.beatAt(e.clientX, e.clientY);
+      if (!hit) return;
+      if (d.bars) { if (!this.sel || this.cur.b !== hit.b) this.selectBars(d.from, hit.b); return; }
+      if (hit.bar) return;
+      if (hit.b === this.cur.b && hit.i === this.cur.i) return;
+      this.sel = { a: d.anchor, z: { b: hit.b, i: hit.i } };
+      this.cur.b = hit.b; this.cur.i = hit.i;
+      this.validSel();
+      this.cursorMoved();
     }
 
     // ---- fretboard gestures ----
@@ -1149,11 +1340,17 @@
       const k = e.key, ctrl = e.ctrlKey || e.metaKey;
       if (window.RBTone) RBTone.wake();
       const done = () => { e.preventDefault(); e.stopPropagation(); };
+      if (e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) { done(); this.moveFrets(k === 'ArrowUp' ? 1 : -1); return; }
+      if (e.shiftKey && (k === 'ArrowRight' || k === 'ArrowLeft')) { done(); this.extendSel(k === 'ArrowRight' ? 1 : -1, ctrl); return; }
+      if (k === 'Escape' && this.sel) { done(); this.deselect(); return; }
+      // Moving the cursor without Shift lets go of the selection.
+      if (this.sel && !e.shiftKey && /^(Arrow|Home|End)/.test(k)) { this.sel = null; }
       if (ctrl) {
         const lk = k.toLowerCase();
+        if (lk === 'a') { done(); this.selectAll(); return; }
         if (lk === 'z' && !e.shiftKey) { done(); this.undo(); return; }
         if (lk === 'y' || (lk === 'z' && e.shiftKey)) { done(); this.redo(); return; }
-        if (lk === 'c') { done(); this.copyBar(); return; }
+        if (lk === 'c') { done(); if (this.sel) this.copySel(); else this.copyBar(); return; }
         if (lk === 'v') { done(); this.pasteBar(); return; }
         if (lk === 'd') { done(); this.dupBar(); return; }
         if (lk === 's') { done(); this.save(false); return; }
@@ -1172,7 +1369,7 @@
         case 'ArrowDown': done(); if (this.cur.s < this.song.tuning.length - 1) { this.cur.s++; this.lastDigit = null; this.cursorMoved(); } return;
         case 'Home': done(); this.cur.i = 0; this.cursorMoved(); return;
         case 'End': done(); this.cur.i = this.curBar().beats.length - 1; this.cursorMoved(); return;
-        case 'Delete': case 'Backspace': done(); if (!this.clearNote()) this.removeBeat(); return;
+        case 'Delete': case 'Backspace': done(); if (this.sel) this.rest(); else if (!this.clearNote()) this.removeBeat(); return;
         case '[': case '-': done(); this.stepDur(1); return;
         case ']': case '+': case '=': done(); this.stepDur(-1); return;
         case '.': done(); this.toggleDot(); return;
@@ -1261,9 +1458,28 @@
           if (r.top < sr.top || r.bottom > sr.bottom || r.left < sr.left || r.right > sr.right) cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
       }
+      this.paintSel();
       this.paintTools();
       this.paintBoard();
       this.paintStatus();
+    }
+    paintSel() {
+      const sheet = this.el.sheet;
+      sheet.querySelectorAll('.is-sel, .is-selbar').forEach((x) => x.classList.remove('is-sel', 'is-selbar'));
+      this.validSel();
+      const bar = this.el.selbar;
+      if (!this.sel) { bar.hidden = true; this.el.status.hidden = false; return; }
+      const pos = this.selPositions();
+      pos.forEach(({ b, i }) => { const col = sheet.querySelector(`.ebt[data-b="${b}"][data-i="${i}"]`); if (col) col.classList.add('is-sel'); });
+      const [lo, hi] = this.selRange();
+      const whole = lo.i === 0 && hi.i === this.song.bars[hi.b].beats.length - 1;
+      if (whole) for (let b = lo.b; b <= hi.b; b++) { const e = sheet.querySelector(`.eb[data-b="${b}"]`); if (e) e.classList.add('is-selbar'); }
+      const where = whole ? (lo.b === hi.b ? `bar ${lo.b + 1}` : `bars ${lo.b + 1}–${hi.b + 1}`) : (lo.b === hi.b ? `in bar ${lo.b + 1}` : `in bars ${lo.b + 1}–${hi.b + 1}`);
+      this.el.selCount.textContent = `${pos.length} beat${pos.length === 1 ? '' : 's'} selected · ${where}`;
+      const notes = pos.flatMap(({ b, i }) => Object.values(this.song.bars[b].beats[i].notes));
+      bar.querySelectorAll('[data-act="fx"]').forEach((x) => x.setAttribute('aria-pressed', String(notes.length > 0 && notes.every((n) => n[x.dataset.v]))));
+      bar.hidden = false;
+      this.el.status.hidden = true;
     }
 
     // The cursor box glides to the new cell instead of jumping.
@@ -1289,14 +1505,16 @@
     }
 
     paintTools() {
-      const bt = this.curBeat(), n = bt.notes[this.cur.s], notes = Object.values(bt.notes);
-      this.root.querySelectorAll('[data-act="dur"]').forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.v) === bt.d)));
-      this.root.querySelector('[data-act="dot"]').setAttribute('aria-pressed', String(!!bt.dots));
-      this.root.querySelector('[data-act="triplet"]').setAttribute('aria-pressed', String(!!bt.tu));
+      const bt = this.curBeat(), n = bt.notes[this.cur.s], beats = this.selBeats();
+      // With a selection, a button shows as on only when it's on for all of it.
+      const notes = this.sel ? beats.flatMap((x) => Object.values(x.notes)) : Object.values(bt.notes);
+      this.root.querySelectorAll('.ed-toolbar [data-act="dur"]').forEach((x) => x.setAttribute('aria-pressed', String(beats.every((y) => y.d === Number(x.dataset.v)))));
+      this.root.querySelector('[data-act="dot"]').setAttribute('aria-pressed', String(beats.every((y) => y.dots)));
+      this.root.querySelector('[data-act="triplet"]').setAttribute('aria-pressed', String(beats.every((y) => y.tu)));
       let on = 0;
-      this.root.querySelectorAll('[data-act="fx"]').forEach((x) => {
+      this.root.querySelectorAll('.ed-toolbar [data-act="fx"]').forEach((x) => {
         const p = x.dataset.v;
-        const pressed = BEAT_FX.includes(p) ? notes.length > 0 && notes.every((y) => y[p]) : !!(n && n[p]);
+        const pressed = BEAT_FX.includes(p) || this.sel ? notes.length > 0 && notes.every((y) => y[p]) : !!(n && n[p]);
         if (pressed) on++;
         x.setAttribute('aria-pressed', String(pressed));
         if (p === 'b') x.querySelector('[data-label]').textContent = n && n.b === 2 ? 'Half bend' : 'Bend';
