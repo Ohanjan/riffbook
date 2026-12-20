@@ -5,15 +5,15 @@ Current version: 0.1 alpha 1st March 2018
 
 This is a fork of FluidR3Mono_GM.sf2, with many samples (eventually) being replaced and/or reprogrammed. This version of the SoundFont is an alpha work-in-progress. Information on all sample sources will be provided upon release.
 
-FluidR3 (original version) by Frank Wen Copyright © 2000-2002
+FluidR3 (original version) by Frank Wen Copyright Â© 2000-2002
 
-Mono conversion (FluidR3Mono) by Michael Cowgill Copyright © 2014-17
+Mono conversion (FluidR3Mono) by Michael Cowgill Copyright Â© 2014-17
 
-Adaptation for MS_General.sf2 by S. Christian Collins Copyright © 2018
+Adaptation for MS_General.sf2 by S. Christian Collins Copyright Â© 2018
 
-Temple Blocks instrument provided by Ethan Winer Copyright © 2002
+Temple Blocks instrument provided by Ethan Winer Copyright Â© 2002
 
-Drumline Percussion provided by Michael Schorsch Copyright © 2016
+Drumline Percussion provided by Michael Schorsch Copyright Â© 2016
 
 MS_General.sf2 is shared under the MIT license as described in COPYING, as was FluidR3Mono and FluidR3 before it. The licensing for this new collection is currently under discussion and may be subject to change before release.
 
