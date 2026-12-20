@@ -1,0 +1,52 @@
+# Riffbook
+
+A tab player for practice that runs in the browser. Open Guitar Pro, MusicXML or plain-text tabs, slow them down, loop the hard part, train speed step by step, and play along with a synced YouTube video. Practice time is tracked per song.
+
+"Riffbook" is a working name. Change it in `js/config.js`, `manifest.webmanifest` and the `<title>` of each page.
+
+## What it does
+
+- **Player:** tab, notation or both; speed 25–150 %; loop a section by dragging across bars; speed trainer that adds a few percent each loop; metronome and count-in; track picker and mute for multi-track files; three sizes.
+- **Adding tabs:** upload `.gp`, `.gp3`–`.gp5`, `.gpx`, MusicXML (`.xml`, `.musicxml`, `.mxl`), Capella (`.capx`) or alphaTex (`.tex`) up to 5 MB, or paste a plain-text tab. Text tabs carry no rhythm, so note lengths are guessed from the spacing; tuning is read from the string names (`D|` on the low string becomes drop D).
+- **Covers:** each tab is a record. Pick an image or a plain colour for its sleeve; the tab's page takes its colours from the cover (dark covers give a dark page), and the record spins while the tab plays. Images are cropped and re-saved in the browser, so camera data such as location is never stored.
+- **Private by default:** every tab is private. Signed-in users can make a tab public only by saying why they may share it (own song, public domain, permission). Private tabs are never listed or searchable and have no share links.
+- **YouTube:** paste a link to play the video next to the tab through YouTube's embedded player (privacy-enhanced `youtube-nocookie.com`). Sync by tapping the first beat of each bar while the video plays; **Video sound** then makes the tab follow the video. Nothing is ever downloaded from YouTube.
+- **Accounts (optional):** email and password, optional Google, password reset, download my data, delete my account. Tabs, videos, sync points and practice time sync across devices. Tabs saved in the browser before signing in can be moved into the account.
+- **Legal pages:** `privacy.html`, `terms.html`, `copyright.html` (takedowns, with a Report button on public tabs), `credits.html`.
+- **Starter songs:** two public-domain melodies and four exercises written for the site (`js/songs.js`).
+
+## Run it locally
+
+```
+python -m http.server 5190 --directory riffbook
+```
+
+Then open http://localhost:5190. Without a Supabase project, everything is kept in the browser (IndexedDB) and the account pages say accounts aren't set up.
+
+## Before publishing
+
+1. **Contact email:** set `contactEmail` in `js/config.js`. It appears on the legal and report pages.
+2. **Legal placeholders:** replace every `[[FILL IN: …]]` in `privacy.html` and `terms.html` (your name, Supabase region, hosting provider). Have someone check the pages if the site gets real users.
+3. **Accounts:** already connected to the Supabase project `riffbook` (Frankfurt), with `supabase/schema.sql` applied. Still to do in the Supabase dashboard: in Authentication > URL Configuration, set Site URL to the site's address and add it to Redirect URLs, so confirmation and reset links work. Supabase's built-in email only reaches your own team's addresses, a few per hour, so set up custom SMTP (Authentication > Emails) before real users sign up. For Google sign-in, enable the Google provider and set `googleSignIn: true`.
+4. **Reports:** read them in the Supabase dashboard (Table editor > `reports`). To take a tab down, set `is_public` to false or delete the row.
+
+After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `sw.js`, so installed copies update.
+
+## Files
+
+| Path | What it is |
+| --- | --- |
+| `index.html`, `styles.css` | The page and its design |
+| `js/app.js` | Screens and routing |
+| `js/cover.js` | Cover images, colours taken from them, the spinning record |
+| `js/player.js` | Player, looping, speed trainer, YouTube sync |
+| `js/texttab.js` | Plain-text tab to alphaTex |
+| `js/store.js` | Browser storage and practice time |
+| `js/cloud.js` | Supabase sign-in, tabs, files, reports |
+| `js/songs.js` | Starter songs |
+| `supabase/schema.sql` | Tables, row-level security, storage bucket |
+| `vendor/alphatab/` | alphaTab 1.9.0 (MPL-2.0), its font and SoundFont, unmodified |
+
+## Not in this version
+
+Turning audio recordings into tabs. Doing it well (especially for distorted guitar) needs a server running source-separation and transcription models, so it's planned for a later version that works on files users upload.
