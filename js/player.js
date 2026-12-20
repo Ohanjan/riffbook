@@ -86,7 +86,7 @@
             <div class="video-frame"><div data-el="yt"></div></div>
             <div class="sync-box" data-el="syncBox"></div>
           </aside>
-          <div class="transport" role="toolbar" aria-label="Playback">
+          <div class="transport" role="toolbar" aria-label="Playback" data-el="transport">
             <div class="t-group t-main">
               <button class="t-play" data-act="play" aria-label="Play" disabled>${ICON.play}</button>
               <button class="t-btn t-icon" data-act="stop" aria-label="Back to start" disabled>${ICON.stop}</button>
@@ -96,6 +96,7 @@
                 <span class="folio-of" data-el="barOf">/ –</span>
               </div>
               <span class="t-time" data-el="time">0:00 / 0:00</span>
+              <button class="t-btn t-tools" data-act="tools" aria-expanded="false" title="Speed, loop, metronome and more">Practice<span class="t-tools-val" data-el="toolsVal"></span></button>
             </div>
             <div class="t-group t-speed">
               <label class="t-label" for="speed">Speed</label>
@@ -381,11 +382,20 @@
       this.el.speed.style.setProperty('--p', ((this.speed - 25) / 125) * 100 + '%');
       if (this.api) this.api.playbackSpeed = this.speed / 100;
       if (this.hooks && this.hooks.onSpeed) this.hooks.onSpeed(this.speed / 100);
+      this.paintToolsBtn();
+    }
+    // On phones the practice tools fold behind one button; it shows what's switched on.
+    paintToolsBtn() {
+      if (!this.el.toolsVal) return;
+      const on = [this.loop && 'loop', this.metronome && 'click'].filter(Boolean);
+      this.el.toolsVal.textContent = this.speed !== 100 ? ` · ${this.speed}%` : '';
+      this.el.toolsVal.parentElement.classList.toggle('has-on', on.length > 0 || !!this.countIn);
     }
 
     press(act, on) {
       const b = this.root.querySelector(`[data-act="${act}"]`);
       if (b) b.setAttribute('aria-pressed', String(!!on));
+      this.paintToolsBtn();
     }
 
     onClick(e) {
@@ -438,6 +448,12 @@
           api.countInVolume = this.countIn ? 1 : 0;
           this.press('countin', this.countIn);
           break;
+        case 'tools': {
+          const open = !this.el.transport.classList.contains('is-open');
+          this.el.transport.classList.toggle('is-open', open);
+          b.setAttribute('aria-expanded', String(open));
+          break;
+        }
         case 'more': {
           const open = this.el.more.hidden;
           this.el.more.hidden = !open;

@@ -415,6 +415,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; background: var
 input[type=range]:active::-webkit-slider-thumb { transform: scale(1.25); }
 
 .t-toggles { flex-wrap: wrap; gap: 6px; }
+.t-tools { display: none; }
 .t-more {
   flex-basis: 100%; display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--rule);
   animation: rise 0.3s var(--ease) both;
@@ -480,13 +481,24 @@ body[data-route="tab"] .toast.show { transform: translate(-50%, 0); }
   .row-meta span:not(.tag) { display: none; }
   .row-title { font-size: 19px; }
   .stats dd { font-size: 68px; }
-  .transport { gap: 10px 16px; padding-top: 10px; }
-  .t-speed input[type=range] { width: 100px; }
+  /* One slim row: play, stop, bar and a Practice button that opens speed, loop and the rest. */
+  .transport { gap: 10px; padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .t-main { width: 100%; gap: 12px; }
+  .t-play { width: 44px; height: 44px; }
+  .t-play svg { width: 18px; height: 18px; }
+  .folio-num { height: 30px; line-height: 30px; font-size: 32px; }
   .t-time { display: none; }
+  .t-tools { display: inline-flex; align-items: center; margin-left: auto; position: relative; }
+  .t-tools.has-on::after { content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .t-tools[aria-expanded="true"]::after { display: none; }
+  .transport:not(.is-open) .t-speed, .transport:not(.is-open) .t-toggles, .transport:not(.is-open) .t-more { display: none; }
+  .transport.is-open .t-speed, .transport.is-open .t-toggles { width: 100%; animation: rise 0.25s var(--ease) both; }
+  .t-speed input[type=range] { flex: 1; width: auto; min-width: 0; }
   .t-toggles { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; padding-bottom: 2px; }
   .t-toggles::-webkit-scrollbar { display: none; }
   .t-btn { flex: none; }
-  .score-scroll { height: max(360px, calc(100dvh - 360px)); }
+  .player { padding-bottom: 84px; }
+  .score-scroll { height: max(360px, calc(100dvh - 220px)); }
   .acct-link { max-width: 120px; }
 }
 
@@ -830,7 +842,8 @@ body::after {
 
 /* One toolbar. */
 .ed-toolbar {
-  position: sticky; top: var(--top-h); z-index: 12; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  /* Sticks just below the header and its six string lines (24px). */
+  position: sticky; top: calc(var(--top-h) + 24px); z-index: 12; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
   padding: 8px 0; background: var(--paper); border-bottom: 1px solid var(--rule);
 }
 .ed-group { display: flex; }
@@ -1013,7 +1026,10 @@ body::after {
 @media (max-width: 640px) {
   .ed-save { width: 100%; }
   .ed-state { margin-right: auto; }
-  .ed-toolbar { top: var(--top-h); }
+  /* The writing tools fit on one row that scrolls sideways. */
+  .ed-toolbar { top: calc(var(--top-h) + 24px); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 8px; }
+  .ed-toolbar::-webkit-scrollbar { display: none; }
+  .ed-toolbar > * { flex: none; }
   .ed-spacer { display: none; }
   .ed-sheet { max-height: 52vh; padding: 12px; }
   .fb-nums, .fb-row { grid-template-columns: 26px 32px repeat(24, 38px); min-width: 0; }
