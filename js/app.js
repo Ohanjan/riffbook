@@ -163,10 +163,12 @@
         el.style.visibility = '';
         const near = Math.min(a, 1), far = Math.max(0, a - 1);
         // Neighbours tuck their near edge just behind the middle sleeve, like cards in a column.
-        const y = s * (near * 0.9 + far * 0.78) * size;
-        const z = -(near * 80 + far * 70);
-        const rx = -s * (near * 24 + far * 12);
-        el.style.transform = `translate3d(0, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg)`;
+        // Neighbours slide under the middle sleeve, tilt back and sit a little to the left.
+        const y = s * (near * 0.6 + far * 0.5) * size;
+        const x = -(near * 0.08 + far * 0.05) * size;
+        const z = -(near * 120 + far * 80);
+        const rx = -s * (near * 40 + far * 10);
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg)`;
         el.style.opacity = String(Math.max(0, Math.min(1, 2.8 - a)).toFixed(3));
         el.style.setProperty('--shade', Math.min(0.6, a * 0.2).toFixed(3));
         el.style.zIndex = String(100 - Math.round(a * 10));
