@@ -5,7 +5,18 @@
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>',
     pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>',
     stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>',
+    sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path class="cross" d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   };
+  // What a part is played on, from its sound.
+  function partKind(t) {
+    if (t.staves.some((st) => st.isPercussion)) return 'Drums';
+    const p = t.playbackInfo ? t.playbackInfo.program : -1;
+    if (p === 24) return 'Nylon guitar';
+    if (p === 25) return 'Acoustic guitar';
+    if (p >= 26 && p <= 31) return p >= 29 ? 'Distorted guitar' : 'Electric guitar';
+    if (p >= 32 && p <= 39) return 'Bass';
+    return t.staves.some((st) => st.tuning && st.tuning.length) ? 'Strings' : 'Part';
+  }
   const fmt = (ms) => {
     const s = Math.max(0, Math.floor(ms / 1000));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -91,6 +102,7 @@
       this.root.innerHTML = `
         <div class="player">
           <div class="player-main">
+            <div class="sheets" data-el="sheets" hidden></div>
             <div class="score-scroll" data-el="scroll">
               <div class="score-loading" data-el="loading"><span class="strings-loader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>Loading tab</div>
               <div class="score" data-el="score"></div>
@@ -144,10 +156,6 @@
                   <button data-act="zoom" data-v="1" aria-pressed="${this.scale === 1}">M</button>
                   <button data-act="zoom" data-v="1.25" aria-pressed="${this.scale === 1.25}">L</button>
                 </div>
-              </div>
-              <div class="more-row" data-el="trackRow" hidden>
-                <span class="t-label">Tracks</span>
-                <div class="tracks" data-el="tracks"></div>
               </div>
               <div class="more-row" data-el="trainerRow">
                 <span class="t-label">Trainer</span>
@@ -284,18 +292,14 @@
         this.programs = score.tracks.map((t) => t.playbackInfo.program);
         this.applySound(true);
       }
+      // One layer is shown at a time, like the top sheet of a stack; every layer keeps playing.
       const tracks = score.tracks;
-      if (tracks.length > 1) {
-        this.el.trackRow.hidden = false;
-        if (!this.shownTracks) this.shownTracks = [0];
-        this.el.tracks.innerHTML = tracks.map((t, i) => `
-          <span class="track">
-            <button data-act="track" data-i="${i}" aria-pressed="${this.shownTracks.includes(i)}">${esc(t.name || `Track ${i + 1}`)}</button>
-            <button class="mute" data-act="mute" data-i="${i}" aria-pressed="false" title="Mute ${esc(t.name || '')}">Mute</button>
-          </span>`).join('');
-        const show = this.shownTracks.map((i) => tracks[i]).filter(Boolean);
-        if (show.length && show.length !== tracks.length) this.api.renderTracks(show);
-      }
+      if (this.hooks.layer) this.shownTracks = [Math.max(0, Math.min(tracks.length - 1, this.hooks.layer()))];
+      if (!this.shownTracks || this.shownTracks.some((i) => !tracks[i])) this.shownTracks = [0];
+      this.muted = (this.muted || []).filter((i) => tracks[i]);
+      if (this.muted.length) this.api.changeTrackMute(this.muted.map((i) => tracks[i]), true);
+      this.paintSheets();
+      if (tracks.length > 1) this.api.renderTracks(this.shownTracks.map((i) => tracks[i]));
       if (this.useVideo && this.item.youtube && this.item.youtube.sync && this.item.youtube.sync.length) {
         score.applyFlatSyncPoints(this.item.youtube.sync);
         this.api.updateSyncPoints();
@@ -345,6 +349,43 @@
         setTimeout(() => api.playerReady.off(go), 3000);
       }
       this.applySound(true);
+    }
+
+    // The layer tabs above the score (tab pages only; the editor has its own).
+    paintSheets() {
+      const tracks = this.score ? this.score.tracks : [];
+      const box = this.el.sheets;
+      const show = tracks.length > 1 && !this.hooks.layer;
+      box.hidden = !show;
+      this.root.classList.toggle('has-sheets', show);
+      this.el.scroll.dataset.behind = show ? String(Math.min(3, tracks.length - 1)) : '0';
+      if (!show) return;
+      box.innerHTML = `<div class="sheet-tabs" role="tablist" aria-label="Layers">${tracks.map((t, i) => {
+        const on = this.shownTracks.includes(i), muted = this.muted.includes(i);
+        // The kind of part, unless the name already says it ("Bass 2").
+        const kind = partKind(t), said = (t.name || '').toLowerCase().includes(kind.split(' ').pop().toLowerCase());
+        return `<div class="sheet-tab${on ? ' is-on' : ''}${muted ? ' is-muted' : ''}">
+          <button class="sheet-tab-btn" role="tab" aria-selected="${on}" data-act="track" data-i="${i}">
+            <span class="sheet-tab-n">${i + 1}</span><span class="sheet-tab-name">${esc(t.name || `Layer ${i + 1}`)}</span>${said ? '' : `<span class="sheet-tab-kind">${kind}</span>`}
+          </button>
+          <button class="sheet-tab-mute" data-act="mute" data-i="${i}" aria-pressed="${muted}" aria-label="${muted ? 'Unmute' : 'Mute'} ${esc(t.name || `layer ${i + 1}`)}" title="Mute or unmute this layer">${ICON.sound}</button>
+        </div>`;
+      }).join('')}</div>`;
+    }
+    // Brings another layer to the top of the stack. Playback carries on.
+    showTracks(list, flip) {
+      const tracks = this.score ? this.score.tracks : null;
+      if (!tracks || !list.every((i) => tracks[i])) return;
+      if (this.shownTracks && list.join() === this.shownTracks.join()) return;
+      this.shownTracks = list;
+      this.paintSheets();
+      if (flip) {
+        const sc = this.el.scroll;
+        sc.classList.remove('is-flip');
+        void sc.offsetWidth;
+        sc.classList.add('is-flip');
+      }
+      try { this.api.renderTracks(list.map((i) => tracks[i])); } catch (e) { /* stays on the last one */ }
     }
 
     applyState() {
@@ -538,21 +579,14 @@
           api.settings.display.scale = this.scale;
           api.updateSettings(); api.render();
           break;
-        case 'track': {
-          const i = Number(b.dataset.i);
-          let shown = this.shownTracks || [0];
-          shown = shown.includes(i) ? shown.filter((x) => x !== i) : [...shown, i].sort();
-          if (!shown.length) return;
-          this.shownTracks = shown;
-          this.el.tracks.querySelectorAll('[data-act="track"]').forEach((x) => x.setAttribute('aria-pressed', String(shown.includes(Number(x.dataset.i)))));
-          api.renderTracks(shown.map((x) => this.score.tracks[x]));
-          break;
-        }
+        case 'track': this.showTracks([Number(b.dataset.i)], true); break;
         case 'mute': {
-          const t = this.score.tracks[Number(b.dataset.i)];
-          const on = b.getAttribute('aria-pressed') !== 'true';
+          const i = Number(b.dataset.i), t = this.score.tracks[i];
+          const on = !this.muted.includes(i);
           api.changeTrackMute([t], on);
+          this.muted = on ? [...this.muted, i] : this.muted.filter((x) => x !== i);
           b.setAttribute('aria-pressed', String(on));
+          b.setAttribute('aria-label', `${on ? 'Unmute' : 'Mute'} ${t.name || `layer ${i + 1}`}`);
           break;
         }
         case 'videosound':

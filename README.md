@@ -6,9 +6,11 @@ A tab player for practice that runs in the browser. Open Guitar Pro, MusicXML or
 
 ## What it does
 
-- **Player:** tab, notation or both; speed 25–150 %; loop a section by dragging across bars; speed trainer that adds a few percent each loop; metronome and count-in; track picker and mute for multi-track files; three sizes.
+- **Player:** tab, notation or both; speed 25–150 %; loop a section by dragging across bars; speed trainer that adds a few percent each loop; metronome and count-in; three sizes. Tabs with several parts (lead, rhythm, bass) show one part at a time as a stack of sheets: the tabs above the score bring another part to the top while everything keeps playing, and each part can be muted.
 - **Adding tabs:** upload `.gp`, `.gp3`–`.gp5`, `.gpx`, MusicXML (`.xml`, `.musicxml`, `.mxl`), Capella (`.capx`) or alphaTex (`.tex`) up to 5 MB, or paste a plain-text tab. Text tabs carry no rhythm, so note lengths are guessed from the spacing; tuning is read from the string names (`D|` on the low string becomes drop D).
-- **Tab editor** (`#/create`, or **Edit tab** on any of your own tabs): type frets into a tab grid or click them on a fretboard, and the score is redrawn underneath as you go.
+- **Tab editor** (`#/create`, or **Edit tab** on any of your own tabs): type frets into a tab grid or tap them on the guitar neck, and the score is redrawn underneath as you go.
+  - The neck is drawn in CSS: rosewood, nickel frets, a bone nut, pearl dots, wound low strings (bronze on acoustic) and the body with a pickup at the end. Frets get narrower up the neck, but never below 38 px on a phone. It slides to follow the notes you're on, and while playing the notes light up as they sound.
+  - **Layers:** up to 8 parts that play together, such as lead, rhythm and bass, each with its own name, instrument (acoustic, electric or bass), tuning and capo. Bars, time signatures, tempo changes and sections are shared; deleting a bar deletes it from every layer. Every layer plays through the one amp set on layer 1, because the synth mixes all parts before the amp.
   - Note lengths from whole to thirty-second, dots and triplets. Hammer-on/pull-off, slide, bend (whole or half step), vibrato, palm mute, let ring, dead notes, harmonics, ghost notes and ties.
   - Per-bar time signatures, section names and tempo changes. Add, duplicate, copy, paste and delete bars. Undo and redo.
   - Each bar shows when it is too short (click the striped gap to fill it with rests) or too long.
@@ -16,7 +18,7 @@ A tab player for practice that runs in the browser. Open Guitar Pro, MusicXML or
   - The tone is worked out in the browser (`js/tone.js`): the synth plays a clean guitar into a pre-gain and soft-clipping stage (two for Lead and Metal), the amp's own mid curve, a tone stack and a steep speaker-cabinet roll-off, then widening, echo (Lead) and room. Levels are matched so switching sounds doesn't jump in volume, and a soft clipper keeps peaks below full scale. Notes you write are previewed through the same synth and amp. It's saved with the tab as a comment line, so the tab page plays it the same way.
   - Hear each note as you write it; Space plays from the cursor and the grid follows the playback.
   - Unsaved work is kept in the browser and comes back after a reload. Download as Guitar Pro (`.gp`) or alphaTex.
-  - Guitar Pro and other files open as an editable copy; parts the editor can't show yet (other instruments, second voices, grace notes, repeat signs) are listed first, and the original is never overwritten.
+  - Guitar Pro and other files open as an editable copy; every guitar and bass part becomes a layer; what the editor can't show yet (drums and other parts without a tab, second voices, grace notes, repeat signs) is listed first, and the original is never overwritten.
 - **Covers:** each tab is a record. Pick an image or a plain colour for its sleeve; the tab's page takes its colours from the cover (dark covers give a dark page), and the record spins while the tab plays. Images are cropped and re-saved in the browser, so camera data such as location is never stored.
 - **Library:** your songs as a vertical column of sleeves: the one in the middle faces you, the ones above and below tilt away. Scroll, drag, use the arrow keys or the rail to move through them; the page takes the middle record's colours as it arrives, its vinyl slides out and spins, and clicking it opens the tab. Each tab can have a genre (black metal/DSBM, doom, metal, punk, rock, indie, blues, jazz, folk, classical, pop, other), which sets the page's colours when there is no cover, the heading type, film grain for the darker genres, and how fast the record turns.
 - **Lectern:** lessons written for the site (`js/lessons.js` plus the exercises in `js/songs.js`), filtered by level (beginner, intermediate, advanced), category (warm-up, technique, scales, chords, rhythm, theory) and search. Each lesson is an explanation and an exercise to play along with.
@@ -69,4 +71,4 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 
 ## Not in this version
 
-Separating the guitar from a full band mix. Recordings are turned into tabs on the device with Basic Pitch, which works best when the guitar is alone or stands out; with drums, bass and vocals in the mix it misses more notes.
+Separating the guitar from a full band mix, or splitting a recording into lead and rhythm layers. A recording becomes one layer. Recordings are turned into tabs on the device with Basic Pitch, which works best when the guitar is alone or stands out; with drums, bass and vocals in the mix it misses more notes.

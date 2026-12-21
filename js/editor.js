@@ -44,8 +44,9 @@
     if (song.inst === 'bass') return 'electricbassfinger';
     return DRIVE_PROG[song.tone.drive] || 'electricguitarclean';
   }
-  // The tone settings that go with the tab (and to the amp while playing).
-  const toneOf = (song) => ({ inst: song.inst, ...song.tone });
+  // The tone settings that go with the tab (and to the amp while playing). There is one amp for the
+  // whole song, since it sits on the synth's mixed output; it follows the first layer's instrument.
+  const toneOf = (song) => ({ inst: song.layers && song.active > 0 ? song.layers[0].inst : song.inst, ...song.tone });
   // Older drafts and tabs only had a sound name; work out the instrument from it.
   function normalize(song) {
     if (!song.tone) song.tone = baseTone();
@@ -59,7 +60,7 @@
       if (snd === 'distortionguitar') song.tone.drive = 'lead';
     }
     delete song.sound;
-    return song;
+    return ensureLayers(song);
   }
 
   // Note effects: the key that toggles each, the model field, and how the grid writes it.
@@ -77,6 +78,7 @@
   ];
   const BEAT_FX = ['pm', 'lr'];
 
+  const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const texStr = (s) => String(s).replace(/[\r\n]+/g, ' ').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   const noteName = (m) => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
@@ -119,8 +121,68 @@
   }
 
   function blank() {
-    return { title: '', artist: '', tempo: 120, inst: 'electric', tone: baseTone(), tuning: STD6[0].t.slice(), capo: 0, bars: [{ ts: [4, 4], tempo: null, section: '', beats: fillBeats(WHOLE, 4) }] };
+    return { title: '', artist: '', tempo: 120, inst: 'electric', tone: baseTone(), tuning: STD6[0].t.slice(), capo: 0, bars: [{ ts: [4, 4], tempo: null, section: '', beats: fillBeats(WHOLE, 4) }], layers: [{ id: 'l0', name: '' }], active: 0 };
   }
+
+  // ---------- layers ----------
+  // A song can have several parts played together: lead, rhythm, bass. Bars are shared, with their time
+  // signatures, tempo changes and sections. The layer being edited lives in the song's own fields (inst,
+  // tuning, capo and each bar's beats), so the editing code only ever sees one part. The others wait in
+  // song.layers (instrument, tuning, capo) and in each bar's other[id] (their beats).
+  function ensureLayers(song) {
+    if (!Array.isArray(song.layers) || !song.layers.length) { song.layers = [{ id: 'l0', name: '' }]; song.active = 0; }
+    if (!(song.active >= 0 && song.active < song.layers.length)) song.active = 0;
+    const L = song.layers[song.active];
+    delete L.inst; delete L.tuning; delete L.capo;
+    return song;
+  }
+  // A layer's settings, whichever one is being edited.
+  function layerAt(song, k) {
+    const L = song.layers[k];
+    return k === song.active ? { id: L.id, name: L.name, inst: song.inst, tuning: song.tuning, capo: song.capo || 0 } : { ...L, capo: L.capo || 0 };
+  }
+  function layerName(song, k) {
+    const L = layerAt(song, k);
+    if (L.name) return L.name;
+    const what = INST[L.inst] || 'Guitar';
+    return song.layers.length > 1 ? `${what} ${k + 1}` : what;
+  }
+  // A layer's beats in bar i. A layer with nothing written there yet rests.
+  function beatsAt(song, i, k) {
+    const bar = song.bars[i];
+    if (k === song.active) return bar.beats;
+    const id = song.layers[k].id;
+    return (bar.other && bar.other[id]) || fillBeats(barLen(tsAt(song, i)), 4);
+  }
+  function switchLayer(song, k) {
+    if (k === song.active || !song.layers[k]) return;
+    const from = song.layers[song.active], to = song.layers[k];
+    Object.assign(from, { inst: song.inst, tuning: song.tuning.slice(), capo: song.capo || 0 });
+    song.bars.forEach((bar, i) => {
+      bar.other = bar.other || {};
+      bar.other[from.id] = bar.beats;
+      bar.beats = bar.other[to.id] || fillBeats(barLen(tsAt(song, i)), 4);
+      delete bar.other[to.id];
+    });
+    song.inst = to.inst; song.tuning = to.tuning.slice(); song.capo = to.capo || 0;
+    delete to.inst; delete to.tuning; delete to.capo;
+    song.active = k;
+  }
+  function addLayer(song, L) {
+    let n = 0;
+    while (song.layers.some((x) => x.id === `l${n}`)) n++;
+    song.layers.push({ id: `l${n}`, name: L.name || '', inst: L.inst, tuning: L.tuning.slice(), capo: L.capo || 0 });
+    return song.layers.length - 1;
+  }
+  function removeLayer(song, k) {
+    if (song.layers.length < 2 || !song.layers[k]) return;
+    if (k === song.active) switchLayer(song, k === 0 ? 1 : k - 1);
+    const id = song.layers[k].id;
+    song.bars.forEach((bar) => { if (bar.other) { delete bar.other[id]; if (!Object.keys(bar.other).length) delete bar.other; } });
+    song.layers.splice(k, 1);
+    if (song.active > k) song.active--;
+  }
+  const layersHaveNotes = (song, i) => song.layers.some((L, k) => k !== song.active && beatsAt(song, i, k).some((b) => Object.keys(b.notes).length));
 
   // ---------- model -> alphaTex ----------
   function noteTex(n, row) {
@@ -147,87 +209,116 @@
     return s;
   }
   function toTex(song) {
+    if (!song.layers) song = { ...song, layers: [{ id: 'l0', name: '' }], active: 0 };
     const head = [window.RBTone ? RBTone.comment(toneOf(song)) : '', `\\title "${texStr(song.title || 'Untitled')}"`].filter(Boolean);
     if (song.artist) head.push(`\\artist "${texStr(song.artist)}"`);
     head.push(`\\tempo ${song.tempo}`);
-    head.push(`\\track ("${texStr(INST[song.inst] || 'Guitar')}") { instrument ${soundOf(song)} }`);
-    head.push(`\\tuning (${song.tuning.map(noteName).join(' ')})`);
-    if (song.capo) head.push(`\\capo ${song.capo}`);
-    head.push('.');
-    const bars = song.bars.map((bar, i) => {
-      const meta = [];
-      const ts = tsAt(song, i);
-      if (i === 0 || !sameTs(ts, tsAt(song, i - 1))) meta.push(`\\ts (${ts[0]} ${ts[1]})`);
-      if (i > 0 && bar.tempo) meta.push(`\\tempo ${bar.tempo}`);
-      if (bar.section) meta.push(`\\section "${texStr(bar.section)}"`);
-      return [...meta, ...bar.beats.map(beatTex)].join(' ');
+    // One track per layer. The bars' time signatures, tempo changes and sections are written in the first.
+    const tracks = song.layers.map((x, k) => {
+      const L = layerAt(song, k);
+      const top = [`\\track ("${texStr(layerName(song, k))}") { instrument ${soundOf({ inst: L.inst, tone: song.tone })} }`, `\\tuning (${L.tuning.map(noteName).join(' ')})`];
+      if (L.capo) top.push(`\\capo ${L.capo}`);
+      const bars = song.bars.map((bar, i) => {
+        const meta = [];
+        if (k === 0) {
+          const ts = tsAt(song, i);
+          if (i === 0 || !sameTs(ts, tsAt(song, i - 1))) meta.push(`\\ts (${ts[0]} ${ts[1]})`);
+          if (i > 0 && bar.tempo) meta.push(`\\tempo ${bar.tempo}`);
+          if (bar.section) meta.push(`\\section "${texStr(bar.section)}"`);
+        }
+        return [...meta, ...beatsAt(song, i, k).map(beatTex)].join(' ');
+      });
+      const lines = [];
+      for (let i = 0; i < bars.length; i += 4) lines.push(bars.slice(i, i + 4).join(' | '));
+      return { top, body: lines.join(' |\n') };
     });
-    const lines = [];
-    for (let i = 0; i < bars.length; i += 4) lines.push(bars.slice(i, i + 4).join(' | '));
-    return `${head.join('\n')}\n${lines.join(' |\n')}`;
+    return [...head, ...tracks[0].top, '.', tracks[0].body, ...tracks.slice(1).flatMap((t) => [...t.top, t.body])].join('\n');
   }
 
   // ---------- score -> model (opening an existing tab) ----------
   function fromScore(score) {
     const lost = new Set();
     const tun = (st) => (st.stringTuning && st.stringTuning.tunings) || st.tuning || [];
-    const track = score.tracks.find((t) => t.staves.some((st) => tun(st).length));
-    if (!track) throw new Error('This tab has no guitar or bass part the editor can open.');
-    if (score.tracks.length > 1) lost.add('the other instruments');
-    const st = track.staves.find((s) => tun(s).length);
-    const tuning = tun(st).slice();
-    const n = tuning.length;
-    const prog = track.playbackInfo ? track.playbackInfo.program : 25;
+    // Every part with strings becomes a layer; drums and other parts without a tab are left out.
+    const parts = score.tracks.filter((t) => t.staves.some((st) => tun(st).length));
+    if (!parts.length) throw new Error('This tab has no guitar or bass part the editor can open.');
+    if (parts.length < score.tracks.length) lost.add('the parts without a tab (such as drums)');
+    const instOf = (prog, tuning) => (prog === 24 || prog === 25 ? 'acoustic' : (prog >= 32 && prog <= 39) || (tuning.length <= 5 && tuning[0] < 50) ? 'bass' : 'electric');
     const tone = baseTone();
-    let inst = 'electric';
-    if (prog === 24 || prog === 25) { inst = 'acoustic'; tone.nylon = prog === 24; }
-    else if ((prog >= 32 && prog <= 39) || (n <= 5 && tuning[0] < 50)) inst = 'bass';
-    else if (prog === 29) tone.drive = 'crunch';
-    else if (prog === 30 || prog === 31) tone.drive = 'lead';
-    const song = { title: score.title || '', artist: score.artist || '', tempo: Math.round(score.tempo) || 120, inst, tone, tuning, capo: st.capo || 0, bars: [] };
+    const p0 = parts[0].playbackInfo ? parts[0].playbackInfo.program : 25;
+    if (p0 === 24) tone.nylon = true;
+    else if (p0 === 29) tone.drive = 'crunch';
+    else if (p0 === 30 || p0 === 31) tone.drive = 'lead';
+    // The bars, their time signatures, tempo changes and sections, are shared by every layer.
+    const meta = [];
     let lastTs = null;
-    st.bars.forEach((bar, i) => {
-      const mb = score.masterBars[i];
+    score.masterBars.forEach((mb, i) => {
       const ts = [mb.timeSignatureNumerator, mb.timeSignatureDenominator];
       const autos = mb.tempoAutomations || (mb.tempoAutomation ? [mb.tempoAutomation] : []);
-      const b = {
+      meta.push({
         ts: !lastTs || !sameTs(ts, lastTs) ? ts : null,
         tempo: i > 0 && autos.length ? Math.round(autos[0].value) : null,
         section: mb.section ? (mb.section.text || mb.section.marker || '') : '',
-        beats: [],
-      };
+        full: ts,
+      });
       lastTs = ts;
       if (mb.isRepeatStart || mb.repeatCount > 0 || mb.alternateEndings) lost.add('repeat signs');
-      if (bar.voices.slice(1).some((v) => v.beats.some((bt) => !bt.isEmpty && bt.notes.length))) lost.add('second voices');
-      for (const bt of bar.voices[0].beats) {
-        if (bt.isEmpty) continue;
-        if (bt.graceType) { lost.add('grace notes'); continue; }
-        let d = bt.duration;
-        if (d < 1) d = 1;
-        if (d > 32) { d = 32; lost.add('notes shorter than a thirty-second'); }
-        const beat = { d, dots: Math.min(bt.dots || 0, 2), tu: bt.tupletNumerator > 1 && bt.tupletNumerator !== bt.tupletDenominator ? bt.tupletNumerator : 0, notes: {} };
-        for (const note of bt.notes) {
-          const row = n - note.string;
-          if (row < 0 || row >= n) continue;
-          const o = { f: note.fret };
-          if (note.isDead) o.x = 1;
-          if (note.isTieDestination) o.t = 1;
-          if (note.isHammerPullOrigin) o.h = 1;
-          if (note.slideOutType) o.sl = 1;
-          if (note.hasBend && note.bendPoints && note.bendPoints.length) o.b = Math.max(1, Math.min(8, Math.max(...note.bendPoints.map((p) => p.value))));
-          if (note.vibrato || bt.vibrato) o.v = 1;
-          if (note.isPalmMute) o.pm = 1;
-          if (note.isLetRing) o.lr = 1;
-          if (note.harmonicType === 1) o.nh = 1; else if (note.harmonicType) lost.add('artificial harmonics');
-          if (note.isGhost) o.g = 1;
-          beat.notes[row] = o;
-        }
-        b.beats.push(beat);
-      }
-      if (!b.beats.length) b.beats = fillBeats(barLen(ts), 4);
-      song.bars.push(b);
     });
-    if (!song.bars.length) song.bars = blank().bars;
+    const layers = parts.map((track) => {
+      const st = track.staves.find((x) => tun(x).length);
+      const tuning = tun(st).slice();
+      const n = tuning.length;
+      const prog = track.playbackInfo ? track.playbackInfo.program : 25;
+      const bars = meta.map((m, i) => {
+        const bar = st.bars[i];
+        const beats = [];
+        if (bar) {
+          if (bar.voices.slice(1).some((v) => v.beats.some((bt) => !bt.isEmpty && bt.notes.length))) lost.add('second voices');
+          for (const bt of bar.voices[0].beats) {
+            if (bt.isEmpty) continue;
+            if (bt.graceType) { lost.add('grace notes'); continue; }
+            let d = bt.duration;
+            if (d < 1) d = 1;
+            if (d > 32) { d = 32; lost.add('notes shorter than a thirty-second'); }
+            const beat = { d, dots: Math.min(bt.dots || 0, 2), tu: bt.tupletNumerator > 1 && bt.tupletNumerator !== bt.tupletDenominator ? bt.tupletNumerator : 0, notes: {} };
+            for (const note of bt.notes) {
+              const row = n - note.string;
+              if (row < 0 || row >= n) continue;
+              const o = { f: note.fret };
+              if (note.isDead) o.x = 1;
+              if (note.isTieDestination) o.t = 1;
+              if (note.isHammerPullOrigin) o.h = 1;
+              if (note.slideOutType) o.sl = 1;
+              if (note.hasBend && note.bendPoints && note.bendPoints.length) o.b = Math.max(1, Math.min(8, Math.max(...note.bendPoints.map((p) => p.value))));
+              if (note.vibrato || bt.vibrato) o.v = 1;
+              if (note.isPalmMute) o.pm = 1;
+              if (note.isLetRing) o.lr = 1;
+              if (note.harmonicType === 1) o.nh = 1; else if (note.harmonicType) lost.add('artificial harmonics');
+              if (note.isGhost) o.g = 1;
+              beat.notes[row] = o;
+            }
+            beats.push(beat);
+          }
+        }
+        return beats.length ? beats : fillBeats(barLen(m.full), 4);
+      });
+      // A name that only says the instrument (as older tabs were saved) follows the instrument instead.
+      const name = Object.values(INST).includes(track.name) || /^(Electric guitar|Acoustic guitar|Bass|Guitar) \d+$/.test(track.name || '') ? '' : track.name || '';
+      return { name, inst: instOf(prog, tuning), tuning, capo: st.capo || 0, bars };
+    });
+    const first = layers[0];
+    const song = {
+      title: score.title || '', artist: score.artist || '', tempo: Math.round(score.tempo) || 120,
+      inst: first.inst, tone, tuning: first.tuning, capo: first.capo,
+      bars: meta.map((m, i) => {
+        const bar = { ts: m.ts, tempo: m.tempo, section: m.section, beats: first.bars[i] };
+        if (layers.length > 1) bar.other = Object.fromEntries(layers.slice(1).map((L, k) => [`l${k + 1}`, L.bars[i]]));
+        return bar;
+      }),
+      layers: layers.map((L, k) => (k === 0 ? { id: 'l0', name: L.name } : { id: `l${k}`, name: L.name, inst: L.inst, tuning: L.tuning, capo: L.capo })),
+      active: 0,
+    };
+    if (!song.bars.length) { const b = blank(); song.bars = b.bars; }
     return { song, lost: [...lost] };
   }
   function readTex(tex) {
@@ -532,6 +623,7 @@
             </div>
           </div>
 
+          <div class="ed-layers" data-el="layers"></div>
           <div class="ed-sheet" data-el="sheet" tabindex="0" role="application" aria-label="Tab. Arrow keys move, number keys write frets." aria-describedby="edStatus"></div>
           <p class="ed-status" id="edStatus" data-el="status" aria-live="polite"></p>
           <div class="ed-selbar" data-el="selbar" hidden>
@@ -568,7 +660,72 @@
       this.el = {};
       this.root.querySelectorAll('[data-el]').forEach((n) => { this.el[n.dataset.el] = n; });
       this.paintInstSum();
+      this.paintLayers();
       this.bind();
+    }
+
+    // ---- layers: tabs like the edges of stacked sheets, one per part ----
+    paintLayers(flip) {
+      const s = this.song;
+      const many = s.layers.length > 1;
+      this.el.layers.innerHTML = `<div class="sheet-tabs" role="tablist" aria-label="Layers">${s.layers.map((L, k) => {
+        const on = k === s.active, x = layerAt(s, k);
+        return `<div class="sheet-tab${on ? ' is-on' : ''}">
+          <button class="sheet-tab-btn" role="tab" aria-selected="${on}" data-act="layer" data-k="${k}" title="${esc(INST[x.inst] || '')}, ${x.tuning.length} strings">
+            <span class="sheet-tab-n">${k + 1}</span><span class="sheet-tab-name">${esc(layerName(s, k))}</span>
+          </button>
+          ${on ? `<div class="ed-pop-wrap">
+            <button class="sheet-tab-more" data-pop="layer" aria-expanded="false" aria-label="Layer settings">${ICON.down}</button>
+            <div class="ed-pop ed-pop-form" data-popid="layer" hidden>
+              <label class="ed-field"><span>Layer name</span><input data-layer-name maxlength="40" value="${esc(L.name || '')}" placeholder="${esc(layerName({ ...s, layers: s.layers.map((y, j) => (j === k ? { ...y, name: '' } : y)) }, k))}" autocomplete="off"></label>
+              <div class="ed-pop-btns">
+                <button class="ed-item" data-act="inst">Instrument and tuning</button>
+                <button class="ed-item ed-danger" data-act="delLayer" ${many ? '' : 'disabled'}>Delete this layer</button>
+              </div>
+            </div>
+          </div>` : ''}
+        </div>`;
+      }).join('')}</div>
+      <button class="sheet-add" data-act="addLayer" title="Another part that plays along: rhythm, lead, bass">+ Layer</button>`;
+      this.el.sheet.classList.toggle('has-layers', many);
+      this.el.sheet.dataset.behind = String(Math.min(3, s.layers.length - 1));
+      if (flip) {
+        const sh = this.el.sheet;
+        sh.classList.remove('is-flip');
+        void sh.offsetWidth;
+        sh.classList.add('is-flip');
+      }
+    }
+    toLayer(k) {
+      if (k === this.song.active || !this.song.layers[k]) return;
+      switchLayer(this.song, k);
+      this.sel = null;
+      this.lastDigit = null;
+      this.clampCursor();
+      this.paintInstSum();
+      this.paintLayers(true);
+      this.barHtml = null;
+      this.paint();
+      if (this.player) this.player.showTracks([k]);
+      if (this.dirty) this.writeDraft();
+    }
+    newLayer() {
+      if (this.song.layers.length >= 8) { this.say('A tab can have up to 8 layers.'); return; }
+      this.edit((s) => { switchLayer(s, addLayer(s, { name: '', inst: s.inst, tuning: s.tuning, capo: s.capo })); });
+      this.paintInstSum();
+      this.paintLayers(true);
+      this.say(`Layer ${this.song.active + 1} added. It plays along with the others.`);
+      this.openInstrument(false);
+    }
+    delLayer() {
+      const s = this.song;
+      if (s.layers.length < 2) return;
+      const name = layerName(s, s.active);
+      this.edit((song) => removeLayer(song, song.active));
+      this.paintInstSum();
+      this.paintLayers(true);
+      if (this.player) this.player.showTracks([this.song.active]);
+      this.say(`${name} deleted. Undo brings it back.`);
     }
 
     paintInstSum() {
@@ -581,6 +738,8 @@
       if (s.inst === 'electric') parts.push(t.drive === 'clean' ? 'Clean' : `${window.RBTone ? RBTone.AMPS[t.drive].name : t.drive} amp`);
       if (s.capo) parts.push(`Capo ${s.capo}`);
       this.el.instSum.textContent = parts.join(' · ');
+      // A layer without a name of its own is called after its instrument.
+      if (this.el.layers && this.el.layers.childElementCount) this.paintLayers();
     }
 
     bind() {
@@ -600,6 +759,13 @@
         const v = Math.round(Number(el.barTempo.value));
         if (this.cur.b > 0) this.edit((s) => { s.bars[this.cur.b].tempo = v >= 20 && v <= 400 ? v : null; });
       });
+      el.layers.addEventListener('change', (e) => {
+        if (!e.target.matches('[data-layer-name]')) return;
+        const v = e.target.value.trim().slice(0, 40);
+        this.edit((s) => { s.layers[s.active].name = v; });
+        this.paintLayers();
+      });
+      el.layers.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('[data-layer-name]')) { e.preventDefault(); e.target.blur(); } });
       el.hear.addEventListener('change', () => { this.hear = el.hear.checked; localStorage.setItem('rb.ed.hear', this.hear ? 'on' : 'off'); });
       el.sheet.addEventListener('keydown', (e) => this.onKey(e));
       el.sheet.addEventListener('pointerdown', (e) => this.sheetDown(e));
@@ -668,7 +834,10 @@
         case 'moveSel': this.moveFrets(Number(b.dataset.v)); keep(); break;
         case 'deselect': this.deselect(); keep(); break;
         case 'delBar': this.delBar(); close(); break;
-        case 'inst': this.openInstrument(false); break;
+        case 'inst': this.closePops(); this.openInstrument(false); break;
+        case 'layer': this.toLayer(Number(b.dataset.k)); keep(); break;
+        case 'addLayer': this.newLayer(); break;
+        case 'delLayer': this.closePops(); this.delLayer(); keep(); break;
         case 'fold':
           this.showScore = !this.showScore;
           localStorage.setItem('rb.ed.score', this.showScore ? 'on' : 'off');
@@ -707,24 +876,25 @@
         const fa = d.contains(document.activeElement) ? document.activeElement : null;
         const fk = fa && (fa.dataset.knob ? `[data-knob="${fa.dataset.knob}"]` : fa.dataset.i ? `[data-i="${fa.dataset.i}"]${fa.dataset.v != null ? `[data-v="${fa.dataset.v}"]` : ''}` : null);
         d.innerHTML = `<form method="dialog" class="dlg-form inst-form">
-          <h2>${first ? 'What are you writing for?' : 'Instrument and sound'}</h2>
-          <div class="inst-pick" role="radiogroup" aria-label="Instrument">
-            ${['acoustic', 'electric'].concat(s.inst === 'bass' ? ['bass'] : []).map((k) => `
+          <h2>${first ? 'What are you writing for?' : s.layers.length > 1 ? `${esc(layerName(s, s.active))}: instrument` : 'Instrument and sound'}</h2>
+          <div class="inst-pick inst-pick-3" role="radiogroup" aria-label="Instrument">
+            ${['acoustic', 'electric', 'bass'].map((k) => `
               <button type="button" class="inst-card" role="radio" aria-checked="${s.inst === k}" data-i="inst" data-v="${k}">
-                <b>${INST[k]}</b><span>${k === 'acoustic' ? 'Steel or nylon strings, with the sound of a room' : k === 'electric' ? '6, 7 or 8 strings, clean or through an amp' : 'From the file you opened'}</span>
+                <b>${INST[k]}</b><span>${k === 'acoustic' ? 'Steel or nylon strings, with the sound of a room' : k === 'electric' ? '6, 7 or 8 strings, clean or through an amp' : '4 or 5 strings'}</span>
               </button>`).join('')}
           </div>
-          ${s.inst === 'electric' ? `<div class="inst-row"><span class="inst-k">Strings</span><div class="seg" role="group" aria-label="Number of strings">${[6, 7, 8].map((k) => `<button type="button" aria-pressed="${n === k}" data-i="strings" data-v="${k}">${k}</button>`).join('')}</div></div>` : ''}
+          ${s.inst === 'electric' || s.inst === 'bass' ? `<div class="inst-row"><span class="inst-k">Strings</span><div class="seg" role="group" aria-label="Number of strings">${(s.inst === 'bass' ? [4, 5] : [6, 7, 8]).map((k) => `<button type="button" aria-pressed="${n === k}" data-i="strings" data-v="${k}">${k}</button>`).join('')}</div></div>` : ''}
           ${s.inst === 'acoustic' ? `<div class="inst-row"><span class="inst-k">Strings</span><div class="seg" role="group" aria-label="String type"><button type="button" aria-pressed="${!t.nylon}" data-i="nylon" data-v="0">Steel</button><button type="button" aria-pressed="${!!t.nylon}" data-i="nylon" data-v="1">Nylon</button></div></div>` : ''}
           <div class="inst-row"><span class="inst-k">Tuning</span>
             <select data-i="tuning" aria-label="Tuning">${list.map((x) => `<option value="${x.id}" ${tun && tun.id === x.id ? 'selected' : ''}>${esc(x.name)} (${x.t.map(pitchName).reverse().join(' ')})</option>`).join('')}<option value="custom" ${tun ? '' : 'selected'}>My own tuning</option></select>
           </div>
           ${tun ? '' : `<div class="inst-row"><span class="inst-k">Each string</span><div class="ed-strings">${s.tuning.map((m, r) => `<select data-i="string" data-row="${r}" aria-label="String ${r + 1}">${stringOptions(m)}</select>`).join('')}</div></div>`}
           <div class="inst-row"><span class="inst-k">Capo</span><input type="number" min="0" max="12" value="${s.capo}" data-i="capo" inputmode="numeric" aria-label="Capo fret"></div>
-          ${s.inst === 'electric' ? `
+          ${s.active > 0 ? `<p class="hint">Every layer plays through one amp. Its sound is set on layer 1, ${esc(layerName(s, 0))}.</p>` : ''}
+          ${s.inst === 'electric' && s.active === 0 ? `
             <div class="inst-row"><span class="inst-k">Sound</span><div class="seg" role="group" aria-label="Sound"><button type="button" aria-pressed="${!driven}" data-i="drive" data-v="clean">Clean</button><button type="button" aria-pressed="${driven}" data-i="drive" data-v="${this.lastAmp}">Distortion</button></div></div>
             ${driven ? `<div class="amp-pick" role="radiogroup" aria-label="Amp">${['crunch', 'lead', 'metal'].map((k) => `<button type="button" class="amp-card" role="radio" aria-checked="${t.drive === k}" data-i="drive" data-v="${k}"><b>${amps[k].name}</b><span>${esc(amps[k].about)}</span></button>`).join('')}</div>` : ''}` : ''}
-          <div class="knobs">
+          <div class="knobs" ${s.active > 0 ? 'hidden' : ''}>
             ${KNOBS.filter((k) => !k.drive || driven).map((k) => `<label class="knob"><span>${k.label}</span><input type="range" min="0" max="10" step="1" value="${t[k.k]}" data-knob="${k.k}"><output>${t[k.k]}</output></label>`).join('')}
           </div>
           <div class="row-btns">
@@ -789,8 +959,9 @@
         s.inst = inst;
         if (inst === 'acoustic') s.tone.reverb = Math.max(s.tone.reverb, 3);
       });
-      // Acoustic guitars here have six strings.
-      if (inst === 'acoustic' && n !== 6) this.setTuning(STD6[0].t.slice());
+      // Acoustic guitars here have six strings, and a bass four or five.
+      if (inst === 'bass' && n > 5) this.setTuning(TUNINGS[4][0].t.slice());
+      else if (inst !== 'bass' && (n < 6 || (inst === 'acoustic' && n !== 6))) this.setTuning(STD6[0].t.slice());
       if (window.RBTone) RBTone.set(toneOf(this.song));
       this.paintInstSum();
     }
@@ -824,7 +995,7 @@
       let beat = this.heard.get(key);
       if (!beat) {
         try {
-          const one = { ...s, title: '', artist: '', tempo: 120, bars: [{ ts: [4, 4], tempo: null, section: '', beats: [{ d: 2, dots: 0, tu: 0, notes: bt.notes }] }] };
+          const one = { ...s, title: '', artist: '', tempo: 120, layers: null, active: 0, bars: [{ ts: [4, 4], tempo: null, section: '', beats: [{ d: 2, dots: 0, tu: 0, notes: bt.notes }] }] };
           beat = readTex(RBTone.playTex(toTex(one))).tracks[0].staves[0].bars[0].voices[0].beats[0];
         } catch (e) { beat = null; }
         if (this.heard.size > 300) this.heard.clear();
@@ -866,10 +1037,14 @@
       this.sel = null;
       // The title and artist have their own undo in the text boxes; leave them as typed.
       o.song.title = this.song.title; o.song.artist = this.song.artist;
+      const layerWas = this.song.active, countWas = this.song.layers.length;
       this.song = o.song; this.cur = o.cur;
       this.el.tempo.value = this.song.tempo;
       if (window.RBTone) RBTone.set(toneOf(this.song));
       this.paintInstSum();
+      // Undoing an edit made on another layer goes back to that layer.
+      this.paintLayers(layerWas !== this.song.active || countWas !== this.song.layers.length);
+      if (this.player && layerWas !== this.song.active) this.player.showTracks([this.song.active]);
       this.clampCursor();
       this.touched(true);
     }
@@ -1049,6 +1224,9 @@
         for (let k = b; k < s.bars.length; k++) {
           if (k > b && s.bars[k].ts) break;
           if (!hasNotes(s.bars[k])) s.bars[k].beats = fillBeats(barLen([num, den]), den >= 8 ? 8 : 4);
+          // The other layers' empty bars too; one with nothing written there simply rests at the new length.
+          const other = s.bars[k].other;
+          if (other) Object.keys(other).forEach((id) => { if (!hasNotes({ beats: other[id] })) delete other[id]; });
         }
       });
     }
@@ -1105,6 +1283,8 @@
     delBar() {
       const c = this.cur;
       if (this.song.bars.length === 1) { this.edit((s) => { s.bars[0].beats = fillBeats(barLen(tsAt(s, 0)), 4); c.i = 0; }); return; }
+      // Bars are shared, so the bar goes from every layer.
+      if (layersHaveNotes(this.song, c.b)) this.say(`Bar ${c.b + 1} was removed from every layer. Undo brings it back.`);
       this.edit((s) => {
         const gone = s.bars.splice(c.b, 1)[0];
         // Keep the time signature if the deleted bar was the one that set it.
@@ -1570,36 +1750,78 @@
       this.root.querySelector('[data-act="redo"]').disabled = !this.redoStack.length;
     }
 
+    // The guitar: a neck drawn with wood, frets, strings and inlays, from the headstock to the body.
+    // Frets get narrower up the neck as on a real one, but never too narrow to tap.
     paintBoard() {
       const s = this.song, n = s.tuning.length, bt = this.curBeat();
       const marks = [3, 5, 7, 9, 15, 17, 19, 21];
-      const key = `${s.tuning.join()}|${s.capo}`;
+      const key = `${s.tuning.join()}|${s.capo}|${s.inst}`;
+      const board = this.el.board;
       if (this.boardBuilt !== key) {
-        const mid = (n - 1) / 2;
-        let h = '<div class="fb-nums"><span></span>';
-        for (let f = 0; f <= MAX_FRET; f++) h += `<span class="${marks.includes(f) || f === 12 || f === 24 ? 'm' : ''}">${f}</span>`;
-        h += '</div>';
-        for (let r = 0; r < n; r++) {
-          h += `<div class="fb-row" style="--w:${(1 + (r / Math.max(1, n - 1)) * 1.6).toFixed(2)}px"><span class="fb-name">${pitchName(s.tuning[r])}</span>`;
-          for (let f = 0; f <= MAX_FRET; f++) {
-            const single = marks.includes(f) && r === Math.round(mid);
-            const double = (f === 12 || f === 24) && (r === Math.round(mid) - 1 || r === Math.round(mid) + 1);
-            h += `<button type="button" class="fb-f${f === 0 ? ' open' : ''}${single || double ? ' inlay' : ''}" data-r="${r}" data-f="${f}" aria-label="${pitchName(s.tuning[r])} string, ${f === 0 ? 'open' : `fret ${f}`}"><i></i></button>`;
-          }
-          h += '</div>';
+        const wide = [], narrow = [];
+        for (let f = 1; f <= MAX_FRET; f++) {
+          const k = 0.45 + 0.55 * Math.pow(2, -(f - 1) / 12);
+          wide.push(`minmax(${Math.round(68 * k)}px,${k.toFixed(3)}fr)`);
+          narrow.push(`${Math.max(38, Math.round(58 * k))}px`);
         }
-        this.el.board.innerHTML = h;
+        const bass = s.inst === 'bass';
+        const wound = (r) => bass || r >= n - (s.inst === 'acoustic' ? 4 : 3);
+        let deco = '<span class="fb-head"></span><span class="fb-nut"></span>';
+        let nums = '<span></span><span>0</span>';
+        for (let f = 1; f <= MAX_FRET; f++) {
+          const dbl = f === 12 || f === 24;
+          deco += `<span class="fb-fret">${marks.includes(f) ? '<b class="dot"></b>' : dbl ? '<b class="dot d1"></b><b class="dot d2"></b>' : ''}</span>`;
+          nums += `<span class="${marks.includes(f) || dbl ? 'm' : ''}">${f}</span>`;
+        }
+        deco += '<span class="fb-body"><b class="pickup"></b></span>';
+        nums += '<span></span>';
+        let rows = '';
+        for (let r = 0; r < n; r++) {
+          const w = bass ? 2.4 + (r / Math.max(1, n - 1)) * 1.8 : 1 + (r / Math.max(1, n - 1)) * 2.2;
+          rows += `<div class="fb-row${wound(r) ? ' wound' : ''}" style="--w:${w.toFixed(2)}px"><span class="fb-name">${pitchName(s.tuning[r])}</span>`;
+          for (let f = 0; f <= MAX_FRET; f++) {
+            rows += `<button type="button" class="fb-f${f === 0 ? ' open' : ''}" data-r="${r}" data-f="${f}" aria-label="${pitchName(s.tuning[r])} string, ${f === 0 ? 'open' : `fret ${f}`}"><i>${f}</i></button>`;
+          }
+          rows += '<span class="fb-end" aria-hidden="true"></span></div>';
+        }
+        // Dots sit between strings, never on one, whatever the number of strings.
+        const k = Math.max(1, Math.round(n / 3)), pct = (x) => `${((x / n) * 100).toFixed(2)}%`;
+        const dots = `--mid:${pct(Math.floor(n / 2))};--d1:${pct(k)};--d2:${pct(n - k)}`;
+        board.dataset.inst = s.inst;
+        board.innerHTML = `<div class="neck" style="--cols:${wide.join(' ')};--cols-s:${narrow.join(' ')}">
+          <div class="fb-nums" aria-hidden="true">${nums}</div>
+          <div class="fb-wood">
+            <div class="fb-deco" aria-hidden="true" style="${dots}">${deco}</div>
+            ${rows}
+          </div>
+        </div>`;
         this.boardBuilt = key;
       }
-      this.el.board.querySelectorAll('.on, .row-cur').forEach((x) => x.classList.remove('on', 'row-cur'));
-      const rowEl = this.el.board.querySelectorAll('.fb-row')[this.cur.s];
+      board.querySelectorAll('.on, .row-cur').forEach((x) => x.classList.remove('on', 'row-cur'));
+      const rowEl = board.querySelectorAll('.fb-row')[this.cur.s];
       if (rowEl) rowEl.classList.add('row-cur');
+      const lit = [];
       Object.entries(bt.notes).forEach(([r, note]) => {
         if (note.x) return;
         const f = note.t ? this.prevFret(this.cur.b, this.cur.i, Number(r)) : note.f;
-        const btn = this.el.board.querySelector(`[data-r="${r}"][data-f="${f}"]`);
-        if (btn) btn.classList.add('on');
+        const btn = board.querySelector(`[data-r="${r}"][data-f="${f}"]`);
+        if (btn) { btn.classList.add('on'); lit.push(btn); }
       });
+      // Follow the notes along the neck, unless a finger is on it.
+      if (!this.gesture && lit.length) this.panBoard(lit);
+    }
+    // Slides the neck so the given frets are in view, like a camera following the hand.
+    panBoard(cells) {
+      const board = this.el.board;
+      if (board.scrollWidth <= board.clientWidth + 2) return;
+      const box = board.getBoundingClientRect();
+      let lo = Infinity, hi = -Infinity;
+      cells.forEach((c) => { const r = c.getBoundingClientRect(); lo = Math.min(lo, r.left); hi = Math.max(hi, r.right); });
+      const pad = 70;
+      if (lo >= box.left + 40 && hi <= box.right - 20) return;
+      const mid = (lo + hi) / 2 - box.left + board.scrollLeft;
+      const left = hi - lo > box.width - pad ? lo - box.left + board.scrollLeft - 40 : mid - box.width / 2;
+      board.scrollTo({ left: Math.max(0, left), behavior: reduceMotion() ? 'auto' : 'smooth' });
     }
 
     paintStatus() {
@@ -1624,9 +1846,10 @@
       if (this.player) this.player.destroy();
       this.player = new RBPlayer.Player(this.el.player, { kind: 'tex', tex: toTex(this.song) }, {
         toast: this.opts.toast,
+        layer: () => this.song.active,
         onBeat: (beat) => this.playhead(beat),
         onBeatDown: (beat) => {
-          if (!beat || !beat.voice) return;
+          if (!beat || !beat.voice || this.trackOf(beat) !== this.song.active) return;
           const b = beat.voice.bar.index, i = beat.index;
           if (this.song.bars[b] && this.song.bars[b].beats[i]) { this.cur.b = b; this.cur.i = i; this.cursorMoved(); }
         },
@@ -1635,12 +1858,23 @@
       if (this.opts.onPlayer) this.opts.onPlayer(this.player);
       this.paintState();
     }
+    trackOf(beat) { try { return beat.voice.bar.staff.track.index; } catch (e) { return -1; } }
     playhead(beat) {
-      const sheet = this.el.sheet;
+      const sheet = this.el.sheet, board = this.el.board;
       sheet.querySelectorAll('.is-play').forEach((x) => x.classList.remove('is-play'));
-      if (!beat || !beat.voice) return;
+      board.querySelectorAll('.is-sound').forEach((x) => x.classList.remove('is-sound'));
+      if (!beat || !beat.voice || this.trackOf(beat) !== this.song.active) return;
       const col = sheet.querySelector(`.ebt[data-b="${beat.voice.bar.index}"][data-i="${beat.index}"]`);
       if (col) col.classList.add('is-play');
+      // The notes being played light up on the neck too, and the neck follows them.
+      if (!this.player || !this.player.playing) return;
+      const n = this.song.tuning.length, lit = [];
+      (beat.notes || []).forEach((note) => {
+        if (note.isDead) return;
+        const cell = board.querySelector(`[data-r="${n - note.string}"][data-f="${note.fret}"]`);
+        if (cell) { cell.classList.add('is-sound'); lit.push(cell); }
+      });
+      if (lit.length && !this.gesture) this.panBoard(lit);
     }
     // Brings the player up to date with the grid, then runs fn.
     synced(fn) {
@@ -1731,16 +1965,16 @@
       const p = this.player;
       if (!p || !p.api || !p.api.score) { this.say('The score is still loading.'); return; }
       this.synced(() => {
-        const score = p.api.score, track = score.tracks[0];
-        // The player uses a clean guitar into the amp; the file should name the real sound.
-        const prog = track.playbackInfo.program;
+        const score = p.api.score, s = this.song;
+        // The player uses a clean guitar into the amp; the file should name each layer's real sound.
+        const progs = score.tracks.map((t) => t.playbackInfo.program);
         const PROGS = { acousticguitarnylon: 24, acousticguitarsteel: 25, electricguitarclean: 27, overdrivenguitar: 29, distortionguitar: 30, electricbassfinger: 33 };
-        track.playbackInfo.program = PROGS[soundOf(this.song)] || prog;
+        score.tracks.forEach((t, k) => { if (s.layers[k]) t.playbackInfo.program = PROGS[soundOf({ inst: layerAt(s, k).inst, tone: s.tone })] || progs[k]; });
         try {
           const data = new alphaTab.exporter.Gp7Exporter().export(score, p.api.settings);
           this.download(data, this.fileName('gp'), 'application/octet-stream');
         } catch (e) { this.say('Couldn’t make the Guitar Pro file.'); }
-        track.playbackInfo.program = prog;
+        score.tracks.forEach((t, k) => { t.playbackInfo.program = progs[k]; });
       });
     }
   }
@@ -1748,6 +1982,7 @@
   window.RBEditor = {
     mount: (root, opts) => new Editor(root, opts),
     blank, toTex, parseTex, parseBytes, fromScore, lossless, fillOf, beatTicks, TUNINGS,
+    normalize, switchLayer, addLayer, removeLayer, layerName, layerAt,
   };
 })();
 
