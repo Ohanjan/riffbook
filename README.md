@@ -29,6 +29,7 @@ A tab player for practice that runs in the browser. Open Guitar Pro, MusicXML or
 - **Lectern:** lessons written for the site (`js/lessons.js` plus the exercises in `js/songs.js`), filtered by level (beginner, intermediate, advanced), category (warm-up, technique, scales, chords, rhythm, theory) and search. Each lesson is an explanation and an exercise to play along with.
 - **Dark mode:** Auto (follows the system), Light or Dark, from the button in the header. Dark mode also darkens the score sheet. `js/mode.js` applies it before the page is drawn.
 - **Private by default:** every tab is private. Signed-in users can make a tab public only by saying why they may share it (own song, public domain, permission). Private tabs are never listed or searchable and have no share links.
+- **Studio sound** (tab pages, on by default, button in the playback bar): the song is rendered ahead of time, one layer at a time, and played back as a mix (`js/studio.js`). Rhythm guitar through a driven amp is played twice, once with each sound bank, and spread hard left and right; a lead part gets a smoother lead amp in the middle; bass gets its own bass amp instead of the guitar's; drums and other instruments get a gentle compressor. The layers stay separate until the speakers, so muting one is instant; a glue compressor, a room and a limiter sit on the mix. The live synth plays while the song is prepared (a few seconds; about 6 s for a 4-minute, 3-layer song on a desktop), for a count-in, and in the editor. A new practice speed is rendered again so slow playback keeps its pitch; until it's ready the last version keeps playing with the tab following it. Rendering runs through a hidden second player that shares the song. Long songs with many layers are kept at 32 or 24 kHz to stay under about 130 MB of memory.
 - **YouTube:** paste a link to play the video next to the tab through YouTube's embedded player (privacy-enhanced `youtube-nocookie.com`). Sync by tapping the first beat of each bar while the video plays; **Video sound** then makes the tab follow the video. Nothing is ever downloaded from YouTube.
 - **Accounts (optional):** email and password, optional Google, password reset, download my data, delete my account. Tabs, videos, sync points and practice time sync across devices. Tabs saved in the browser before signing in can be moved into the account.
 - **Legal pages:** `privacy.html`, `terms.html`, `copyright.html` (takedowns, with a Report button on public tabs), `credits.html`.
@@ -65,6 +66,7 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 | `js/neck.js` | The guitar neck drawn in HTML and CSS, for the editor and tab pages |
 | `js/editor.js` | Tab editor: the grid, fretboard, alphaTex writer and reader |
 | `js/tone.js` | Amp, speaker cabinet and room for the guitar sound |
+| `js/studio.js` | Studio sound: renders each layer ahead of time and mixes it |
 | `js/texttab.js` | Plain-text tab to alphaTex |
 | `js/store.js` | Browser storage and practice time |
 | `js/cloud.js` | Supabase sign-in, tabs, files, reports |

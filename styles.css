@@ -393,6 +393,10 @@ h2 { font-weight: 700; font-size: 15px; text-transform: uppercase; letter-spacin
 }
 .t-btn:hover { border-color: var(--ink); }
 .t-sound { display: inline-flex; align-items: center; gap: 8px; }
+.t-studio-state { font-variant-numeric: tabular-nums; font-weight: 500; opacity: 0.75; }
+.t-studio.is-busy .t-studio-state { animation: studio-busy 1.4s ease-in-out infinite; }
+@keyframes studio-busy { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .t-studio.is-busy .t-studio-state { animation: none; } }
 .t-sound select { height: 36px; padding: 0 30px 0 10px; border: 1px solid var(--rule); background-color: var(--paper); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .t-sound select:hover, .t-sound select:focus-visible { border-color: var(--ink); }
 .t-btn[aria-pressed="true"], .t-btn[aria-expanded="true"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }

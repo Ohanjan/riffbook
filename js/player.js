@@ -94,6 +94,10 @@
       const nm = localStorage.getItem('rb.neck');
       this.neckMode = nm === 'off' || nm === 'flat' ? nm : '3d';
       this.useVideo = false;
+      // Studio sound (tab pages): the song rendered ahead, layer by layer. Until it's ready the live synth plays.
+      this.studioWanted = !!this.soundKey && !!window.RBStudio && localStorage.getItem('rb.studio') !== 'off';
+      this.studioLive = false;
+      this.deck = null;
       this.syncing = null;
       this.playSeconds = 0;
       this.render();
@@ -144,6 +148,7 @@
               <button class="t-btn" data-act="metronome" aria-pressed="false">Metronome</button>
               <button class="t-btn" data-act="countin" aria-pressed="false">Count-in</button>
               <button class="t-btn" data-act="videosound" data-el="soundRow" aria-pressed="false" title="Hear the video instead of the built-in sound. The tab follows the video." ${it.youtube && it.youtube.id ? '' : 'hidden'}>Video sound</button>
+              ${this.soundKey && window.RBStudio ? `<button class="t-btn t-studio" data-act="studio" aria-pressed="${this.studioWanted}" title="The whole song prepared ahead with a mixed, recorded sound. Turn off to hear the plain live sound.">Studio sound<span class="t-studio-state" data-el="studioState"></span></button>` : ''}
               ${this.soundKey ? `<label class="t-sound"><span class="t-label">Sound</span><select data-el="sound" aria-label="Guitar sound">${soundOptions(it)}</select></label>` : ''}
               <button class="t-btn" data-act="more" aria-expanded="false">More</button>
             </div>
@@ -223,7 +228,7 @@
         notation: { elements: { scoreTitle: false, scoreSubTitle: false, scoreArtist: false, scoreAlbum: false, scoreWords: false, scoreMusic: false, scoreWordsAndMusic: false, scoreCopyright: false } },
         player: {
           enablePlayer: true,
-          playerMode: this.useVideo ? alphaTab.PlayerMode.EnabledExternalMedia : alphaTab.PlayerMode.EnabledSynthesizer,
+          playerMode: this.useVideo || this.studioLive ? alphaTab.PlayerMode.EnabledExternalMedia : alphaTab.PlayerMode.EnabledSynthesizer,
           soundFont: AT + 'soundfont/sonivox.sf2',
           enableCursor: true,
           enableAnimatedBeatCursor: true,
@@ -247,7 +252,15 @@
       this.betterSound = false;
       api.scoreLoaded.on((score) => this.onScore(score));
       api.renderFinished.on(() => { this.el.loading.hidden = true; this.root.classList.add('is-rendered'); });
-      api.playerReady.on(() => { this.ready = true; this.setPlayEnabled(true); this.applyState(); if (this.useVideo) this.attachVideoHandler(); this.upgradeSound(api); });
+      api.playerReady.on(() => {
+        this.ready = true;
+        this.setPlayEnabled(true);
+        if (this.useVideo) this.attachVideoHandler();
+        else if (this.studioLive) this.attachStudioHandler();
+        else this.upgradeSound(api);
+        this.applyState();
+        if (this.studioWanted && !this.useVideo && !this.studioMix && !this.studioJob) this.prepareStudio();
+      });
       api.playerStateChanged.on((e) => this.onState(e));
       api.playerPositionChanged.on((e) => this.onPosition(e));
       api.playedBeatChanged.on((beat) => { this.setBar(beat.voice.bar.index + 1); this.neckBeat(beat); if (this.hooks.onBeat) this.hooks.onBeat(beat); });
@@ -370,6 +383,136 @@
         setTimeout(() => api.playerReady.off(go), 3000);
       }
       this.applySound(true);
+      if (this.studioWanted) this.prepareStudio(300);
+    }
+
+    // ---------- Studio sound ----------
+    // Renders the song in the background. A newer request cancels an older one.
+    prepareStudio(wait) {
+      if (!this.studioWanted || !this.score || !window.RBStudio || this.gone) return;
+      clearTimeout(this.studioWait);
+      if (wait) { this.studioWait = setTimeout(() => this.prepareStudio(), wait); return; }
+      const job = {};
+      this.studioJob = job;
+      const api = this.api, speed = this.speed / 100;
+      const alive = () => this.studioJob === job && this.api === api && !this.gone;
+      this.studioProgress = 0;
+      this.paintStudio();
+      // Wait a moment after the page opens, so the tab draws and the live sound loads first.
+      setTimeout(async () => {
+        if (!alive()) return;
+        try {
+          const rApi = await this.renderer();
+          if (!alive()) return;
+          const mix = await RBStudio.render(rApi, {
+            speed,
+            tone: window.RBTone ? RBTone.get() : null,
+            metronome: !!this.metronome || !!(this.deck && this.deck.hasMetronome()),
+            alive,
+            onProgress: (f) => { if (alive()) { this.studioProgress = f; this.paintStudio(); } },
+          });
+          if (!mix || !alive()) return;
+          this.studioJob = null;
+          this.studioMix = mix;
+          if (!this.deck) this.deck = new RBStudio.Deck();
+          this.deck.muted = new Set(this.muted || []);
+          this.deck.metronome = !!this.metronome;
+          this.deck.rate = this.speed / 100;
+          this.deck.load(mix);
+          this.paintStudio();
+          if (!this.studioLive) this.useStudio(true);
+          else if (mix.speed !== this.speed / 100) this.prepareStudio(300);
+        } catch (e) {
+          if (this.studioJob === job) this.studioJob = null;
+          this.studioFailed = true;
+          console.warn('Studio sound could not be prepared:', e);
+          this.paintStudio();
+        }
+      }, this.studioMix ? 0 : 900);
+    }
+    // A hidden second player that only renders sound, sharing the song with the one on screen. Rendering
+    // through the visible one would start a new synth each time, which stops what is playing.
+    renderer() {
+      if (this.rApi && this.rScore === this.score) return this.rReady;
+      this.dropRenderer();
+      const box = document.createElement('div');
+      box.setAttribute('aria-hidden', 'true');
+      box.style.cssText = 'position:fixed;left:-10000px;top:0;width:400px;height:1px;overflow:hidden;visibility:hidden';
+      document.body.appendChild(box);
+      const api = new alphaTab.AlphaTabApi(box, {
+        core: { fontDirectory: AT + 'font/', engine: 'svg', useWorkers: true },
+        player: { enablePlayer: true, playerMode: alphaTab.PlayerMode.EnabledSynthesizer, soundFont: AT + 'soundfont/sonivox.sf2', enableCursor: false, enableUserInteraction: false },
+      });
+      this.rApi = api; this.rBox = box; this.rScore = this.score;
+      this.rReady = new Promise((resolve, reject) => {
+        api.playerReady.on(() => resolve(api));
+        api.error.on((e) => reject(e));
+      });
+      api.renderScore(this.score, [0]);
+      return this.rReady;
+    }
+    dropRenderer() {
+      if (!this.rApi) return;
+      try { this.rApi.destroy(); } catch (e) { /* gone already */ }
+      this.rBox.remove();
+      this.rApi = null; this.rBox = null; this.rScore = null; this.rReady = null;
+    }
+    // Switches between the live synth and the prepared song, keeping the place and playing on.
+    useStudio(on) {
+      on = !!(on && this.studioWanted && this.studioMix && !this.useVideo && !this.countIn && !this.syncing);
+      if (on === this.studioLive || !this.api) { this.paintStudio(); return; }
+      const api = this.api, was = this.playing, at = api.tickPosition;
+      if (was) api.pause();
+      if (!on && this.deck) this.deck.pause();
+      this.studioLive = on;
+      this.ready = false;
+      // The new player gets ready and loads the song (each load puts it back at the start), sometimes more
+      // than once: set the place when that has settled.
+      let settle = 0;
+      const done = () => {
+        api.playerReady.off(go); api.midiLoaded.off(go);
+        if (this.api !== api) return;
+        api.tickPosition = at;
+        if (was) setTimeout(() => { if (this.api === api) api.play(); }, 40);
+      };
+      const go = () => { clearTimeout(settle); settle = setTimeout(done, 120); };
+      api.playerReady.on(go);
+      api.midiLoaded.on(go);
+      api.settings.player.playerMode = on ? alphaTab.PlayerMode.EnabledExternalMedia : alphaTab.PlayerMode.EnabledSynthesizer;
+      api.updateSettings();
+      this.paintStudio();
+    }
+    attachStudioHandler() {
+      const deck = this.deck, api = this.api, self = this;
+      if (!deck || !api.player || !api.player.output) return;
+      const push = () => { if (self.api === api && api.player && api.player.output && api.player.output.updatePosition) api.player.output.updatePosition(deck.toOuter(deck.now()) * 1000); };
+      const timer = (on) => { clearInterval(self.studioTimer); if (on) self.studioTimer = setInterval(push, 40); };
+      api.player.output.handler = {
+        get backingTrackDuration() { return deck.toOuter(deck.duration) * 1000; },
+        get playbackRate() { return deck.rate; },
+        // alphaTab moves to the new position before it says the new speed; setSpeed tells the deck first.
+        set playbackRate(v) { deck.rate = v; },
+        get masterVolume() { return deck.volume; },
+        set masterVolume(v) { deck.setVolume(v); },
+        seekTo(ms) { deck.seek(ms / 1000); push(); },
+        play() { deck.play(); timer(true); },
+        // No position report here: at the end of the song alphaTab pauses from inside the report itself.
+        pause() { deck.pause(); timer(false); },
+      };
+    }
+    paintStudio() {
+      const box = this.el.studioState;
+      if (!box) return;
+      let txt = '';
+      if (this.studioWanted) {
+        if (this.studioFailed && !this.studioMix) txt = 'unavailable';
+        else if (this.studioJob) txt = `${Math.round((this.studioProgress || 0) * 100)}%`;
+        else if (this.studioMix && !this.studioLive && this.countIn) txt = 'off for count-in';
+      }
+      box.textContent = txt ? ` · ${txt}` : '';
+      const b = box.parentElement;
+      b.classList.toggle('is-busy', !!this.studioJob);
+      b.classList.toggle('is-live', this.studioLive);
     }
 
     // The layer tabs above the score (tab pages only; the editor has its own).
@@ -585,7 +728,11 @@
       this.el.speed.value = this.speed;
       this.el.speedVal.textContent = `${this.speed}%`;
       this.el.speed.style.setProperty('--p', ((this.speed - 25) / 125) * 100 + '%');
+      if (this.deck && this.studioLive) this.deck.rate = this.speed / 100;
       if (this.api) this.api.playbackSpeed = this.speed / 100;
+      // Studio sound is made again at the new speed (so slow playback keeps its pitch); until then the
+      // last one keeps playing, with the tab following it.
+      if (this.studioWanted && this.studioMix && this.studioMix.speed !== this.speed / 100) this.prepareStudio(600);
       if (this.hooks && this.hooks.onSpeed) this.hooks.onSpeed(this.speed / 100);
       this.paintToolsBtn();
     }
@@ -609,6 +756,8 @@
       const api = this.api;
       switch (b.dataset.act) {
         case 'play':
+          // Phones only let sound start from a tap: wake the prepared song's audio here.
+          if (this.studioLive && this.deck) this.deck.ensure();
           // While syncing, and in video mode, the play button drives the video.
           if ((this.syncing || this.useVideo) && this.yt) {
             const st = this.yt.getPlayerState(); // 1 playing, 3 buffering
@@ -646,11 +795,16 @@
         case 'metronome':
           this.metronome = !this.metronome;
           api.metronomeVolume = this.metronome ? 1 : 0;
+          if (this.deck) this.deck.setMetronome(this.metronome);
+          // The click is a layer of its own in Studio sound; it's made the first time it's asked for.
+          if (this.metronome && this.studioMix && !this.deck.hasMetronome()) this.prepareStudio();
           this.press('metronome', this.metronome);
           break;
         case 'countin':
           this.countIn = !this.countIn;
           api.countInVolume = this.countIn ? 1 : 0;
+          // A count-in needs the live sound: the prepared song has no bar before the first.
+          if (this.studioWanted) this.useStudio(!this.countIn);
           this.press('countin', this.countIn);
           break;
         case 'tools': {
@@ -690,11 +844,22 @@
           const i = Number(b.dataset.i), t = this.score.tracks[i];
           const on = !this.muted.includes(i);
           api.changeTrackMute([t], on);
+          if (this.deck) this.deck.setMuted(i, on);
           this.muted = on ? [...this.muted, i] : this.muted.filter((x) => x !== i);
           b.setAttribute('aria-pressed', String(on));
           b.setAttribute('aria-label', `${on ? 'Unmute' : 'Mute'} ${t.name || `layer ${i + 1}`}`);
           break;
         }
+        case 'studio':
+          this.studioWanted = !this.studioWanted;
+          try { localStorage.setItem('rb.studio', this.studioWanted ? 'on' : 'off'); } catch (err) { /* not remembered */ }
+          this.press('studio', this.studioWanted);
+          if (window.RBTone) RBTone.wake();
+          if (!this.studioWanted) this.useStudio(false);
+          else if (this.studioMix) this.useStudio(true);
+          else this.prepareStudio();
+          this.paintStudio();
+          break;
         case 'videosound':
           this.setSource(!this.useVideo);
           break;
@@ -809,7 +974,9 @@
       if (video === this.useVideo) return;
       if (video && !this.yt) { this.hooks.toast && this.hooks.toast('The video is still loading.'); return; }
       if (this.yt) this.yt.pauseVideo();
+      if (this.deck) this.deck.pause();
       this.useVideo = video;
+      this.studioLive = !video && !!(this.studioWanted && this.studioMix && !this.countIn);
       this.press('videosound', video);
       this.root.classList.toggle('source-video', video);
       if (video) this.setSpeed(this.nextVideoRate(this.speed, 0));
@@ -889,6 +1056,11 @@
       this.flushPractice();
       clearInterval(this.practiceTimer);
       clearInterval(this.ytTimer);
+      clearInterval(this.studioTimer);
+      clearTimeout(this.studioWait);
+      this.studioJob = null;
+      if (this.deck) this.deck.close();
+      this.dropRenderer();
       document.removeEventListener('keydown', this.keys);
       try { if (this.api) this.api.destroy(); } catch (e) { /* ignore */ }
       try { if (this.yt) this.yt.destroy(); } catch (e) { /* ignore */ }

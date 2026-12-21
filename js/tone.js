@@ -79,7 +79,8 @@
     return buf;
   }
 
-  function build(ctx, dest) {
+  // studio: for rendering a layer ahead of time. The mix adds the room, so the chain leaves its own out.
+  function build(ctx, dest, studio) {
     const f = (type, freq, q, gain) => {
       const n = ctx.createBiquadFilter();
       n.type = type; n.frequency.value = freq;
@@ -136,9 +137,9 @@
     c.echo.delayTime.value = 0.36;
     c.dbl.delayTime.value = 0.014;
     c.dblLfo.frequency.value = 0.37;
-    c.verb.buffer = room(ctx);
+    if (!studio) c.verb.buffer = room(ctx);
     c.limit.curve = safety();
-    c.limit.oversample = '4x';
+    c.limit.oversample = studio ? 'none' : '4x';
 
     link(c.input, c.comp, c.tight, c.push, c.preLp, c.pre, c.drive, c.inter, c.pre2, c.drive2, c.dc,
       c.bass, c.low, c.mid, c.ampMid, c.treble, c.pres, c.res, ...c.cab, c.cabHp, c.level, c.mix);
@@ -152,7 +153,7 @@
     link(c.dblLfo, c.dblDepth); rawConnect.call(c.dblDepth, c.dbl.delayTime);
     c.dblLfo.start();
     link(c.merge, c.dry, c.limitIn);
-    link(c.merge, c.verb, c.wet, c.limitIn);
+    if (!studio) link(c.merge, c.verb, c.wet, c.limitIn);
     // With no tone the sound skips the amp entirely and keeps its own stereo.
     link(c.src, c.input);
     link(c.src, c.bypass, c.limitIn);
@@ -199,7 +200,8 @@
       set(c.res.gain, 0); cab(18000); set(c.cabHp.frequency, 20);
       set(c.level.gain, dB(LEVEL.acoustic[0]));
       set(c.echoWet.gain, 0);
-      set(c.rightWet.gain, 0.15); set(c.rightDry.gain, 0.85);
+      const width = t.width != null ? t.width : 0.2;
+      set(c.rightWet.gain, width * 0.75); set(c.rightDry.gain, 1 - width * 0.75);
     } else {
       const driven = !amp.comp;
       if (driven) comp(0, 1); else comp(-24, 3);
@@ -228,8 +230,10 @@
       cab(amp.cab); set(c.cabHp.frequency, driven ? 70 : 55);
       const lv = LEVEL[t.drive] || LEVEL.clean;
       set(c.level.gain, dB(lv[0] + lv[1] * Math.sqrt(gain)));
-      set(c.echoWet.gain, amp.echo);
-      set(c.rightWet.gain, amp.width * 0.7); set(c.rightDry.gain, 1 - amp.width * 0.7);
+      // Studio sound sets its own width and echo per layer (a doubled part is spread by two takes instead).
+      const width = t.width != null ? t.width : amp.width;
+      set(c.echoWet.gain, t.echo != null ? t.echo : amp.echo);
+      set(c.rightWet.gain, width * 0.7); set(c.rightDry.gain, 1 - width * 0.7);
     }
     // The tone knobs: ±9 dB on bass and treble, ±7 on middle.
     set(c.bass.gain, knob(t.bass) * 9);
@@ -335,6 +339,21 @@
       src.start();
       return ctx.startRendering();
     },
+    // Runs a rendered part through a tone and gives it back at another sample rate (Studio sound).
+    async process(buffer, t, outRate, channels) {
+      const len = Math.ceil((buffer.length * outRate) / buffer.sampleRate);
+      const ctx = new OfflineAudioContext(channels || 2, len, outRate);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const c = build(ctx, ctx.destination, true);
+      apply(c, t ? { ...DEFAULT, ...t } : null);
+      rawConnect.call(src, c.src);
+      src.start();
+      return ctx.startRendering();
+    },
+    // Straight to the speakers, past the amp: for sound that has been through it already.
+    direct: (node, dest) => rawConnect.call(node, dest),
+    room,
     // The tone travels with the tab as a comment on its first line; other programs ignore it.
     fromTex(tex) {
       const m = MARK.exec(tex || '');
