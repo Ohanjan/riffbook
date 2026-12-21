@@ -90,7 +90,9 @@
       this.trainer = { on: false, step: 5, target: 100 };
       this.notation = localStorage.getItem('rb.notation') || 'tab';
       this.scale = Number(localStorage.getItem('rb.zoom')) || 1;
-      this.neckOn = localStorage.getItem('rb.neck') !== 'off';
+      // The guitar under the score: '3d', 'flat' or 'off'.
+      const nm = localStorage.getItem('rb.neck');
+      this.neckMode = nm === 'off' || nm === 'flat' ? nm : '3d';
       this.useVideo = false;
       this.syncing = null;
       this.playSeconds = 0;
@@ -109,6 +111,7 @@
               <div class="score" data-el="score"></div>
             </div>
             <div class="tab-neck" data-el="neck" hidden>
+              <div class="g3d" data-el="g3d" hidden aria-hidden="true"></div>
               <div class="ed-board neck-show" data-el="neckBoard" aria-hidden="true"></div>
             </div>
           </div>
@@ -164,8 +167,9 @@
               ${this.hooks.neck ? `<div class="more-row">
                 <span class="t-label">Guitar neck</span>
                 <div class="seg" role="group" aria-label="Guitar neck">
-                  <button data-act="neck" data-v="on" aria-pressed="${this.neckOn}">Show</button>
-                  <button data-act="neck" data-v="off" aria-pressed="${!this.neckOn}">Hide</button>
+                  <button data-act="neck" data-v="3d" aria-pressed="${this.neckMode === '3d'}">3D</button>
+                  <button data-act="neck" data-v="flat" aria-pressed="${this.neckMode === 'flat'}">Flat</button>
+                  <button data-act="neck" data-v="off" aria-pressed="${this.neckMode === 'off'}">Hide</button>
                 </div>
               </div>` : ''}
               <div class="more-row" data-el="trainerRow">
@@ -389,40 +393,71 @@
         </div>`;
       }).join('')}</div>`;
     }
-    // The guitar neck under the score (tab pages): the part on top of the stack, with the notes being
-    // played lit up and the next ones waiting, sliding along the neck as the music moves.
+    // The guitar under the score (tab pages): the part on top of the stack, with the notes being played
+    // lit up and the next ones waiting. In 3D when the browser can draw it, otherwise the flat neck.
     paintNeck() {
       const box = this.el.neck;
       if (!box) return;
-      const t = this.hooks.neck && this.neckOn && this.score ? this.score.tracks[(this.shownTracks || [0])[0]] : null;
+      const t = this.hooks.neck && this.neckMode !== 'off' && this.score ? this.score.tracks[(this.shownTracks || [0])[0]] : null;
       const st = t && !t.staves.some((x) => x.isPercussion) ? t.staves.find((x) => x.stringTuning && x.stringTuning.tunings && x.stringTuning.tunings.length) : null;
       box.hidden = !st;
       this.root.classList.toggle('has-neck', !!st);
       this.neck = null;
-      if (!st || !window.RBNeck) return;
+      if (!st || !window.RBNeck) { this.root.classList.remove('has-neck3d'); return; }
       const tuning = st.stringTuning.tunings.slice();
       const prog = t.playbackInfo ? t.playbackInfo.program : 25;
       const inst = prog === 24 || prog === 25 ? 'acoustic' : (prog >= 32 && prog <= 39) || (tuning.length <= 5 && tuning[0] < 50) ? 'bass' : 'electric';
-      const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
-      RBNeck.build(this.el.neckBoard, { tuning, names: tuning.map((m) => NAMES[((m % 12) + 12) % 12]), inst, interactive: false });
-      this.neck = { track: t.index, n: tuning.length };
-      if (this.lastBeat && this.lastBeat.voice.bar.staff.track.index === t.index) { this.neckBeat(this.lastBeat); return; }
+      let top = 0;
+      st.bars.forEach((b) => b.voices.forEach((v) => v.beats.forEach((bt) => bt.notes.forEach((x) => { if (x.fret > top) top = x.fret; }))));
+      this.neck = { track: t.index, n: tuning.length, staff: st };
+      // 3D: made once, then rebuilt for each part. Until it's ready, and if it can't run, the flat neck shows.
+      const want3d = this.neckMode === '3d' && !this.g3dFailed && window.RBGuitar3D && RBGuitar3D.supported();
+      if (want3d && !this.g3dP) {
+        this.g3dP = RBGuitar3D.create(this.el.g3d).then((g) => {
+          if (this.gone) { g.dispose(); return; }
+          this.g3d = g;
+          g.onLost = () => { this.g3dFailed = true; this.dropG3d(); this.paintNeck(); };
+          this.paintNeck();
+        }).catch(() => { this.g3dFailed = true; this.g3dP = null; this.paintNeck(); });
+      }
+      const use3d = want3d && !!this.g3d;
+      this.el.g3d.hidden = !use3d;
+      this.el.neckBoard.hidden = use3d;
+      this.root.classList.toggle('has-neck3d', use3d);
+      if (use3d) this.g3d.setPart({ tuning, inst, capo: st.capo || 0, frets: top });
+      else {
+        const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+        RBNeck.build(this.el.neckBoard, { tuning, names: tuning.map((m) => NAMES[((m % 12) + 12) % 12]), inst, interactive: false });
+      }
+      if (this.lastBeat && this.lastBeat.voice.bar.staff.track.index === t.index) { this.neckBeat(this.lastBeat, true); return; }
       // Nothing played yet: the first notes wait on the neck.
       try {
         let first = st.bars[0].voices[0].beats[0];
         while (first && !first.notes.length && first.nextBeat) first = first.nextBeat;
+        if (use3d) { const w = RBGuitar3D.fromBeat({ notes: [], nextBeat: first }, tuning.length); this.g3d.show([], w.next, false, false); return; }
         const cells = (first ? first.notes : []).filter((x) => !x.isDead).map((x) => this.el.neckBoard.querySelector(`[data-r="${tuning.length - x.string}"][data-f="${x.fret}"]`)).filter(Boolean);
         cells.forEach((c) => c.classList.add('is-next'));
         RBNeck.pan(this.el.neckBoard, cells);
       } catch (e) { /* an empty part */ }
     }
-    neckBeat(beat) {
+    dropG3d() {
+      if (this.g3d) { try { this.g3d.dispose(); } catch (e) { /* gone */ } }
+      this.g3d = null;
+      this.g3dP = null;
+    }
+    neckBeat(beat, again) {
+      const fresh = beat !== this.lastBeat && !again;
       this.lastBeat = beat;
       const nk = this.neck, board = this.el.neckBoard;
       if (!nk || !beat || !beat.voice) return;
       let track = -1;
       try { track = beat.voice.bar.staff.track.index; } catch (e) { /* unknown */ }
       if (track !== nk.track) return;
+      if (this.g3d && !this.el.g3d.hidden) {
+        const w = RBGuitar3D.fromBeat(beat, nk.n);
+        this.g3d.show(w.now, w.next, this.playing, fresh);
+        return;
+      }
       board.querySelectorAll('.on, .is-sound, .is-next').forEach((x) => x.classList.remove('on', 'is-sound', 'is-next'));
       const cells = (b) => (b && b.notes ? b.notes : []).filter((note) => !note.isDead)
         .map((note) => board.querySelector(`[data-r="${nk.n - note.string}"][data-f="${note.fret}"]`)).filter(Boolean);
@@ -646,8 +681,8 @@
           break;
         case 'track': this.showTracks([Number(b.dataset.i)], true); break;
         case 'neck':
-          this.neckOn = b.dataset.v === 'on';
-          try { localStorage.setItem('rb.neck', this.neckOn ? 'on' : 'off'); } catch (err) { /* not remembered */ }
+          this.neckMode = b.dataset.v;
+          try { localStorage.setItem('rb.neck', this.neckMode); } catch (err) { /* not remembered */ }
           b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
           this.paintNeck();
           break;
@@ -848,6 +883,8 @@
     }
 
     destroy() {
+      this.gone = true;
+      this.dropG3d();
       if (this.barRO) this.barRO.disconnect();
       this.flushPractice();
       clearInterval(this.practiceTimer);

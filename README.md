@@ -6,7 +6,7 @@ A tab player for practice that runs in the browser. Open Guitar Pro, MusicXML or
 
 ## What it does
 
-- **Player:** tab, notation or both; speed 25–150 %; loop a section by dragging across bars; speed trainer that adds a few percent each loop; metronome and count-in; three sizes. Tabs with several parts (lead, rhythm, bass) show one part at a time as a stack of sheets: the tabs above the score bring another part to the top while everything keeps playing, and each part can be muted. Under the score, a guitar neck (`js/neck.js`, shared with the editor) shows the part on top: the notes being played light up, the next ones wait as dark discs, and the neck slides along to follow them. It can be hidden under More.
+- **Player:** tab, notation or both; speed 25–150 %; loop a section by dragging across bars; speed trainer that adds a few percent each loop; metronome and count-in; three sizes. Tabs with several parts (lead, rhythm, bass) show one part at a time as a stack of sheets: the tabs above the score bring another part to the top while everything keeps playing, and each part can be muted. Under the score, a 3D guitar (`js/guitar3d.js`, drawn with three.js) shows the part on top: the notes being played glow on their frets, the next ones wait as dark discs, plucked strings shiver, and the camera glides along the neck to follow the hand. The guitar is modelled in code (real fret spacing, a rosewood board painted on a canvas, headstock and tuners, body with pickups and bridge, or a sound hole on an acoustic; a capo when the tab has one). three.js is loaded only when the guitar is first shown. Under More it can be switched to the flat neck (`js/neck.js`) or hidden; without WebGL the flat neck is used. In the editor the 3D guitar takes the flat neck's place while the tab plays.
 - **Adding tabs:** upload `.gp`, `.gp3`–`.gp5`, `.gpx`, MusicXML (`.xml`, `.musicxml`, `.mxl`), Capella (`.capx`) or alphaTex (`.tex`) up to 5 MB, or paste a plain-text tab. Text tabs carry no rhythm, so note lengths are guessed from the spacing; tuning is read from the string names (`D|` on the low string becomes drop D).
 - **Tab editor** (`#/create`, or **Edit tab** on any of your own tabs): type frets into a tab grid or tap them on the guitar neck, and the score is redrawn underneath as you go.
   - The neck is drawn in CSS: rosewood, nickel frets, a bone nut, pearl dots, wound low strings (bronze on acoustic) and the body with a pickup at the end. Frets get narrower up the neck, but never below 38 px on a phone. It slides to follow the notes you're on, and while playing the notes light up as they sound.
@@ -56,6 +56,7 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 | `js/lessons.js` | Lectern lessons |
 | `js/mode.js` | Applies dark mode before the first paint |
 | `js/player.js` | Player, looping, speed trainer, YouTube sync |
+| `js/guitar3d.js` | The 3D guitar, modelled in code and drawn with three.js |
 | `js/neck.js` | The guitar neck drawn in HTML and CSS, for the editor and tab pages |
 | `js/editor.js` | Tab editor: the grid, fretboard, alphaTex writer and reader |
 | `js/tone.js` | Amp, speaker cabinet and room for the guitar sound |
@@ -68,6 +69,7 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 | `vendor/soundfont/` | FluidR3 Mono GM sound bank (MIT, from MuseScore 3.6.2) with its licence; loaded after the small Sonivox bank so playback never waits |
 | `js/transcribe.js` | Recording to tab, on the device: runs Basic Pitch, then fits the notes to a beat grid, strings and frets |
 | `vendor/basic-pitch/` | Spotify's Basic Pitch model (Apache-2.0), loaded only when someone turns a recording into a tab |
+| `vendor/three/` | three.js 0.170.0 (MIT), loaded for the 3D guitar |
 | `vendor/tfjs/` | TensorFlow.js 3.21.0 (Apache-2.0), loaded with the model |
 
 ## Not in this version

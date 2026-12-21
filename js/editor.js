@@ -502,6 +502,9 @@
     }
 
     destroy() {
+      this.gone = true;
+      clearTimeout(this.g3dOff);
+      if (this.g3d) { try { this.g3d.dispose(); } catch (e) { /* gone */ } this.g3d = null; }
       window.removeEventListener('beforeunload', this.onLeave);
       document.removeEventListener('pointerdown', this.onDocDown);
       if (this.resizeWatch) this.resizeWatch.disconnect();
@@ -642,6 +645,7 @@
               <span class="ed-board-hint">Tap several strings, or drag across them, to make a chord.</span>
               <label class="check check-small"><input type="checkbox" data-el="hear" ${this.hear ? 'checked' : ''}><span>Hear notes as I write</span></label>
             </div>
+            <div class="g3d ed-3d" data-el="g3d" hidden aria-hidden="true"></div>
             <div class="ed-board" data-el="board"></div>
             <div class="ed-board-acts">
               <button class="btn btn-small btn-quiet" data-act="clearBeat">Clear beat</button>
@@ -1808,12 +1812,43 @@
           const b = beat.voice.bar.index, i = beat.index;
           if (this.song.bars[b] && this.song.bars[b].beats[i]) { this.cur.b = b; this.cur.i = i; this.cursorMoved(); }
         },
-        onPlay: (on) => { if (!on) this.el.sheet.querySelectorAll('.is-play').forEach((x) => x.classList.remove('is-play')); },
+        onPlay: (on) => {
+          if (!on) this.el.sheet.querySelectorAll('.is-play').forEach((x) => x.classList.remove('is-play'));
+          this.show3d(on);
+        },
       });
       if (this.opts.onPlayer) this.opts.onPlayer(this.player);
       this.paintState();
     }
     trackOf(beat) { try { return beat.voice.bar.staff.track.index; } catch (e) { return -1; } }
+    // While playing, the 3D guitar takes the flat neck's place and follows the music. Stopping brings
+    // the flat neck back for writing. Off when the tab pages are set to the flat neck or none.
+    show3d(on) {
+      const pref = localStorage.getItem('rb.neck');
+      const ok = on && pref !== 'flat' && pref !== 'off' && !this.g3dFailed && window.RBGuitar3D && RBGuitar3D.supported();
+      clearTimeout(this.g3dOff);
+      if (!ok) {
+        // A short wait, so a loop starting over doesn't flash the flat neck.
+        this.g3dOff = setTimeout(() => { this.el.g3d.hidden = true; this.el.board.hidden = false; }, on ? 0 : 400);
+        return;
+      }
+      const s = this.song;
+      const part = () => {
+        let top = 0;
+        s.bars.forEach((b) => b.beats.forEach((bt) => Object.values(bt.notes).forEach((x) => { if (x.f > top) top = x.f; })));
+        this.g3d.setPart({ tuning: s.tuning, inst: s.inst, capo: s.capo || 0, frets: top });
+        this.el.g3d.hidden = false;
+        this.el.board.hidden = true;
+      };
+      if (this.g3d) { part(); return; }
+      if (this.g3dP) return;
+      this.g3dP = RBGuitar3D.create(this.el.g3d).then((g) => {
+        if (this.gone) { g.dispose(); return; }
+        this.g3d = g;
+        g.onLost = () => { this.g3dFailed = true; this.el.g3d.hidden = true; this.el.board.hidden = false; };
+        if (this.player && this.player.playing) part();
+      }).catch(() => { this.g3dFailed = true; });
+    }
     playhead(beat) {
       const sheet = this.el.sheet, board = this.el.board;
       sheet.querySelectorAll('.is-play').forEach((x) => x.classList.remove('is-play'));
@@ -1823,6 +1858,11 @@
       if (col) col.classList.add('is-play');
       // The notes being played light up on the neck too, and the neck follows them.
       if (!this.player || !this.player.playing) return;
+      if (this.g3d && !this.el.g3d.hidden) {
+        const w = RBGuitar3D.fromBeat(beat, this.song.tuning.length);
+        this.g3d.show(w.now, w.next, true, true);
+        return;
+      }
       const n = this.song.tuning.length, lit = [];
       (beat.notes || []).forEach((note) => {
         if (note.isDead) return;

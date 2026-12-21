@@ -1,13 +1,13 @@
 // Offline copy of the site itself. Tabs live in IndexedDB or the account, not here.
 // Change CACHE after editing any file listed below so browsers fetch the new versions.
-const CACHE = 'riffbook-41';
+const CACHE = 'riffbook-42';
 // The big sound bank lives in its own cache, so a new release doesn't make everyone download it again.
 const SOUNDS = 'riffbook-sounds-1';
 const FILES = [
-  './', 'index.html', 'styles.css?v=41', 'manifest.webmanifest', 'icons/mark.svg',
+  './', 'index.html', 'styles.css?v=42', 'manifest.webmanifest', 'icons/mark.svg',
   'privacy.html', 'terms.html', 'copyright.html', 'credits.html', 'legal.js',
   'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2',
-  'js/config.js?v=41', 'js/cloud.js?v=41', 'js/store.js?v=41', 'js/songs.js?v=41', 'js/lessons.js?v=41', 'js/mode.js?v=41', 'js/texttab.js?v=41', 'js/cover.js?v=41', 'js/tone.js?v=41', 'js/neck.js?v=41', 'js/player.js?v=41', 'js/editor.js?v=41', 'js/transcribe.js?v=41', 'js/app.js?v=41',
+  'js/config.js?v=42', 'js/cloud.js?v=42', 'js/store.js?v=42', 'js/songs.js?v=42', 'js/lessons.js?v=42', 'js/mode.js?v=42', 'js/texttab.js?v=42', 'js/cover.js?v=42', 'js/tone.js?v=42', 'js/neck.js?v=42', 'js/guitar3d.js?v=42', 'js/player.js?v=42', 'js/editor.js?v=42', 'js/transcribe.js?v=42', 'js/app.js?v=42',
   'vendor/alphatab/alphaTab.min.js', 'vendor/alphatab/font/Bravura.woff2', 'vendor/alphatab/font/Bravura.woff',
   'vendor/alphatab/soundfont/sonivox.sf2',
 ];
@@ -28,7 +28,7 @@ self.addEventListener('fetch', (e) => {
     return res;
   };
   // Big files that never change (sounds, the note finder) are kept in their own cache, across versions.
-  const heavy = /\/vendor\/(soundfont|tfjs|basic-pitch)\//.test(url.pathname);
+  const heavy = /\/vendor\/(soundfont|tfjs|basic-pitch|three)\//.test(url.pathname);
   const fresh = !heavy && (e.request.mode === 'navigate' || /\.(html|js|css|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/'));
   if (fresh) {
     // no-cache: ask the server every time instead of using the browser's 10-minute copy of the page.
