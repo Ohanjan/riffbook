@@ -1262,7 +1262,12 @@
     }
     pasteBar() {
       if (!this.clip) { this.say('Copy a bar or a selection first.'); return; }
-      const c = this.cur, clip = clone(this.clip);
+      const c = this.cur, clip = clone(this.clip), n = this.song.tuning.length;
+      // Copied on a layer with more strings: the notes on strings this layer doesn't have are left out.
+      let dropped = false;
+      const fit = (beat) => { Object.keys(beat.notes).forEach((r) => { if (Number(r) >= n) { delete beat.notes[r]; dropped = true; } }); return beat; };
+      (clip.bars || [clip.beats]).forEach((beats) => beats.forEach(fit));
+      if (dropped) this.say(`Notes on strings this layer doesn't have were left out.`);
       if (clip.bars) {
         // Bars paste over the bar at the cursor and the ones after it, adding bars at the end if needed.
         this.edit((s) => {
