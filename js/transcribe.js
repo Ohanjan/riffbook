@@ -190,6 +190,58 @@
     return out.sort((a, b) => a.t - b.t || a.p - b.p);
   }
 
+  // Tremolo picking: one pitch held while it is picked again and again, fast. The note finder sees
+  // each pick as a note too short to count, so most of them were lost. Find those runs in the raw
+  // activations and turn each into one long note that remembers how fast it was picked.
+  const timeOf = (fr) => (fr * FFT_HOP) / AUDIO_SAMPLE_RATE - WINDOW_OFFSET * Math.floor(fr / ANNOT_N_FRAMES);
+  function tremolos(notes, frames, onsets, o) {
+    if (!o.tremolo || !frames.length) return notes;
+    const fps = AUDIO_SAMPLE_RATE / FFT_HOP, n = frames.length, out = [];
+    const lo = Math.max(0, o.minMidi - MIDI_OFFSET), hi = Math.min(88, o.maxMidi - MIDI_OFFSET + 1);
+    for (let c = lo; c < hi; c++) {
+      let r = 0;
+      while (r < n) {
+        if (frames[r][c] < o.tremFrame) { r++; continue; }
+        // The run lasts while the pitch sounds, allowing the short dips between picks.
+        let end = r, gap = 0, i = r;
+        while (i < n && gap <= 4) { if (frames[i][c] >= o.tremFrame) { end = i; gap = 0; } else gap++; i++; }
+        const s = r;
+        r = end + 1;
+        if (end - s < o.tremMinLen * fps) continue;
+        const peaks = [], heights = [];
+        for (let j = Math.max(1, s - 3); j <= end && j < n - 1; j++) {
+          const v = onsets[j][c];
+          if (v > o.tremOnset && v >= onsets[j - 1][c] && v > onsets[j + 1][c]) { peaks.push(j); heights.push(v); }
+        }
+        if (peaks.length < 4) continue;
+        const gaps = peaks.slice(1).map((p, k) => p - peaks[k]).sort((a, b) => a - b);
+        const med = gaps[gaps.length >> 1];
+        // Between about 6 and 28 picks a second, and picked all the way through.
+        if (med < 3 || med > 15 || peaks.length < (0.6 * (end - s)) / med) continue;
+        let amp = 0;
+        for (let j = s; j <= end; j++) amp += frames[j][c];
+        heights.sort((a, b) => a - b);
+        out.push({
+          t: timeOf(s), d: timeOf(end + 1) - timeOf(s), p: c + MIDI_OFFSET, a: amp / (end - s + 1), tr: fps / med,
+          h: heights[heights.length >> 1], // how sharp the picks are
+          ir: (gaps[Math.floor(gaps.length * 0.75)] - gaps[Math.floor(gaps.length * 0.25)]) / med, // how unevenly they come
+        });
+      }
+    }
+    // Distortion makes a held chord flutter in a way that looks a little like picking, so it only
+    // counts where the runs around it, together, have sharp and even picks.
+    const mid = (a) => { const x = a.slice().sort((p, q) => p - q); return x[x.length >> 1]; };
+    const real = out.filter((x) => {
+      const near = out.filter((y) => y.t < x.t + x.d + o.tremNear && y.t + y.d > x.t - o.tremNear);
+      return near.length >= 4 && mid(near.map((y) => y.h)) >= o.tremSharp && mid(near.map((y) => y.ir)) <= o.tremEven;
+    });
+    out.length = 0;
+    real.forEach((x) => { delete x.h; delete x.ir; out.push(x); });
+    if (!out.length) return notes;
+    const inside = (m) => out.some((x) => x.p === m.p && m.t >= x.t - 0.05 && m.t < x.t + x.d);
+    return notes.filter((m) => !inside(m)).concat(out).sort((a, b) => a.t - b.t || a.p - b.p);
+  }
+
   // ---- from notes to a tab ----
   // A plucked string also sounds an octave, an octave and a fifth, two octaves… above itself, and the
   // model often reports those as notes. Drop a note that sits on one of those steps above a note
@@ -211,7 +263,9 @@
     const groups = [];
     for (const n of notes) {
       const g = groups[groups.length - 1];
-      if (g && n.t - g.t < 0.04) g.notes.push(n); else groups.push({ t: n.t, notes: [n] });
+      // The strings of a tremolo-picked chord are found a little apart, so they get more room.
+      if (g && n.t - g.t < (n.tr || g.tr ? 0.08 : 0.04)) { g.notes.push(n); if (n.tr) g.tr = Math.max(g.tr, n.tr); }
+      else groups.push({ t: n.t, notes: [n], tr: n.tr || 0 });
     }
     for (const g of groups) {
       // One note per pitch.
@@ -219,10 +273,14 @@
       for (const n of g.notes) { const x = byP.get(n.p); if (!x || n.a > x.a) byP.set(n.p, n); }
       let ns = [...byP.values()].sort((a, b) => a.p - b.p);
       if (o.distorted && ns.length > 1) {
-        // Distortion adds overtones the model hears as notes: keep the root, its fifth and octave.
+        // Distortion adds overtones the model hears as notes: keep the root, its fifth and octave, and
+        // a third or a high fifth only when it is clearly there.
         const root = ns[0].p;
-        ns = ns.filter((n) => [0, 5, 7, 12].includes(n.p - root) || (n.p - root < 12 && n.a > 0.5));
-        ns = ns.slice(0, 3);
+        const chord = ns.filter((n) => {
+          const k = n.p - root;
+          return [0, 5, 7, 12].includes(k) || ([3, 4, 15, 16, 19].includes(k) && n.a > 0.3) || (k < 12 && n.a > 0.5);
+        }).slice(0, 4);
+        ns = chord;
       }
       g.notes = ns.slice(0, o.tuning.length);
       g.a = g.notes.reduce((s, n) => s + n.a, 0);
@@ -242,6 +300,9 @@
       const score = (ac(lag) + 0.5 * ac(lag / 2) + 0.25 * ac(lag * 2)) * prior;
       if (score > bestScore) { bestScore = score; best = bpm; }
     }
+    // Halves and doubles fit the same notes; keep it where tabs are easy to read.
+    while (best < 80) best *= 2;
+    while (best > 180) best /= 2;
     return Math.round(best);
   }
 
@@ -305,97 +366,226 @@
   }
 
   const PIECES = [[16, 1, 0], [12, 2, 1], [8, 2, 0], [6, 4, 1], [4, 4, 0], [3, 8, 1], [2, 8, 0], [1, 16, 0]];
-  // Split a run of sixteenths into note lengths, largest first.
-  function split(len) {
+  // Split a run of sixteenths into note lengths, largest first, none longer than max.
+  function split(len, max = 16) {
     const out = [];
-    while (len > 0) { const p = PIECES.find((x) => x[0] <= len); out.push(p); len -= p[0]; }
+    while (len > 0) { const p = PIECES.find((x) => x[0] <= len && x[0] <= max); out.push(p); len -= p[0]; }
     return out;
   }
 
+  // Tunings to try when the person leaves it to us, by the lowest string.
+  const AUTO_TUNINGS = [[64, 59, 55, 50, 45, 40], [63, 58, 54, 49, 44, 39], [64, 59, 55, 50, 45, 38], [62, 57, 53, 48, 43, 36], [61, 56, 52, 47, 42, 35]];
+  // The guitar's lowest string: the lowest note that is played as the root of a chord, with its fifth
+  // above it or the bass an octave under it.
+  function findTuning(notes) {
+    const score = {};
+    const near = (n, k) => notes.some((m) => m.p === n.p + k && m.t < n.t + n.d && m.t + m.d > n.t);
+    for (const n of notes) {
+      if (n.p >= 33 && n.p <= 45 && (near(n, 7) || near(n, -12) || near(n, -24))) score[n.p] = (score[n.p] || 0) + n.d * n.a;
+    }
+    const max = Math.max(0, ...Object.values(score));
+    if (!max) return AUTO_TUNINGS[0].slice();
+    const low = Math.min(...Object.keys(score).map(Number).filter((p) => score[p] >= max * 0.15));
+    return (AUTO_TUNINGS.find((t) => t[t.length - 1] <= low) || AUTO_TUNINGS[AUTO_TUNINGS.length - 1]).slice();
+  }
+  function bassTuning(notes) {
+    const ps = notes.map((n) => n.p).sort((a, b) => a - b);
+    const low = ps.length ? ps[Math.floor(ps.length * 0.03)] : 28;
+    return low >= 28 ? [43, 38, 33, 28] : low >= 26 ? [43, 38, 33, 26] : [43, 38, 33, 28, 23];
+  }
+  // The strings of a tremolo-picked chord start and stop a little apart, so taken one by one they
+  // read like an arpeggio. Cut the tremolo into stretches where the part's lowest note (its highest,
+  // for a melody) stays the same, and make each stretch one chord of the notes heard through most of it.
+  function tremoloBlocks(notes, o) {
+    const trem = notes.filter((n) => n.tr);
+    if (!trem.length) return notes;
+    const step = 0.02, t0 = Math.min(...trem.map((n) => n.t)), t1 = Math.max(...trem.map((n) => n.t + n.d));
+    const runs = [];
+    for (let t = t0; t < t1; t += step) {
+      let key = null;
+      for (const n of trem) if (n.t <= t && n.t + n.d > t && (key == null || (o.top ? n.p > key : n.p < key))) key = n.p;
+      const last = runs[runs.length - 1];
+      if (last && last.key === key) last.end = t + step;
+      else runs.push({ key, start: t, end: t + step });
+    }
+    // A blip shorter than a pick or two belongs to what is around it.
+    for (let i = 0; i < runs.length; i++) {
+      const r = runs[i];
+      if (r.key != null && r.end - r.start < 0.15 && runs.length > 1) {
+        const into = runs[i - 1] && runs[i - 1].key != null ? runs[i - 1] : runs[i + 1] && runs[i + 1].key != null ? runs[i + 1] : null;
+        if (into) { into.start = Math.min(into.start, r.start); into.end = Math.max(into.end, r.end); runs.splice(i, 1); i = Math.max(-1, i - 2); }
+      }
+    }
+    const blocks = [];
+    for (const r of runs) {
+      const last = blocks[blocks.length - 1];
+      if (r.key == null) continue;
+      if (last && last.key === r.key && r.start - last.end < 0.03) { last.end = r.end; continue; }
+      blocks.push({ ...r });
+    }
+    const out = [];
+    for (const b of blocks) {
+      const len = b.end - b.start;
+      if (len < 0.12) continue;
+      const over = (n) => Math.max(0, Math.min(n.t + n.d, b.end) - Math.max(n.t, b.start));
+      let members = trem.filter((n) => over(n) >= Math.min(0.3, len * 0.4) || n.p === b.key && over(n) > 0);
+      if (o.single) members = members.filter((n) => n.p === b.key);
+      const byP = new Map();
+      for (const n of members) { const x = byP.get(n.p); if (!x || over(n) > over(x)) byP.set(n.p, n); }
+      const rates = members.map((n) => n.tr).sort((x, y) => x - y);
+      const tr = rates[rates.length >> 1];
+      for (const n of byP.values()) out.push({ t: b.start, d: len, p: n.p, a: n.a, tr });
+    }
+    // Plain notes starting inside a tremolo stretch are its own strings ringing over; they would cut it short.
+    const covered = (m) => out.some((x) => m.t >= x.t - 0.05 && m.t < x.t + x.d - 0.05);
+    return notes.filter((m) => !m.tr && !covered(m)).concat(out).sort((x, y) => x.t - y.t || x.p - y.p);
+  }
+  const rests = (len) => split(len).map(([, d, dots]) => (dots ? { d, notes: {}, dots: 1 } : { d, notes: {} }));
+
   function toSong(notes, o) {
-    const tuning = o.tuning, maxFret = 22;
-    const minP = Math.min(...tuning), maxP = Math.max(...tuning) + maxFret;
-    const usable = dropOvertones(notes.filter((n) => n.p >= minP && n.p <= maxP && n.a >= o.minAmp), o);
-    const groups = chords(usable, o);
-    if (!groups.length) return null;
-    const bpm = o.bpm || findTempo(groups, o.length);
+    const maxFret = 22;
+    const tuning = o.tuning ? o.tuning.slice() : findTuning(notes);
+    const gLow = Math.min(...tuning), gHigh = Math.max(...tuning) + maxFret;
+    const inRange = (n, a, b) => n.p >= a && n.p <= b && n.a >= o.minAmp;
+    // Notes under the guitar's lowest string are the bass. Overtones are only looked for inside each
+    // part: a guitar chord an octave over the bass is real, not the bass ringing.
+    const gNotes = dropOvertones(notes.filter((n) => inRange(n, gLow, gHigh)), o);
+    const bNotes = o.split ? dropOvertones(notes.filter((n) => inRange(n, 23, gLow - 1)), o) : [];
+    // Under distortion, a note well above the chord that is sounding when it starts (and not one of
+    // that chord's own notes) is a second guitar playing a melody over it.
+    let rNotes = gNotes, lNotes = [];
+    if (o.split && o.distorted) {
+      rNotes = [];
+      for (const n of gNotes) {
+        let low = n.p;
+        for (const m of gNotes) if (m.p < low && m.t <= n.t + 0.04 && m.t + m.d > n.t) low = m.p;
+        const k = n.p - low;
+        (k > 12 && ![15, 16, 19, 24].includes(k) ? lNotes : rNotes).push(n);
+      }
+    }
+    rNotes = tremoloBlocks(rNotes, {});
+    lNotes = tremoloBlocks(lNotes, { top: true, single: true });
+    let lGroups = lNotes.length ? chords(lNotes, { ...o, distorted: false, tuning }).map((g) => ({ ...g, notes: g.notes.slice(-1) })) : [];
+    if (lGroups.length < 6) { rNotes = tremoloBlocks(gNotes, {}); lGroups = []; }
+    const groups = chords(rNotes, { ...o, tuning });
+    const bTuning = bassTuning(bNotes);
+    const bGroups = chords(tremoloBlocks(bNotes, { single: true }), { ...o, distorted: false, tuning: bTuning }).map((g) => ({ ...g, notes: g.notes.slice(0, 1) }));
+    const parts = [
+      { name: o.split ? 'Guitar' : '', inst: o.sound === 'acoustic' ? 'acoustic' : 'electric', tuning, groups },
+      { name: 'Lead guitar', inst: 'electric', tuning, groups: lGroups },
+      // Not just "Bass": the editor reads a bare instrument name as no name at all.
+      { name: 'Bass (low notes)', inst: 'bass', tuning: bTuning, groups: bGroups },
+    ].filter((p, k) => k === 0 || p.groups.length >= 4);
+    if (parts.length > 1 && parts[1].name === 'Lead guitar') parts[0].name = 'Rhythm guitar';
+    const all = parts.flatMap((p) => p.groups).sort((x, y) => x.t - y.t);
+    if (!all.length) return null;
+    const bpm = o.bpm || findTempo(all, o.length);
     const s16 = 60 / bpm / 4;
     // The grid's offset that lands the most notes on sixteenths.
     let phase = 0, bestErr = Infinity;
     for (let k = 0; k < 24; k++) {
       const ph = (k / 24) * s16;
-      let err = 0; for (const g of groups) { const x = (g.t - ph) / s16; err += g.a * (x - Math.round(x)) ** 2; }
+      let err = 0; for (const g of all) { const x = (g.t - ph) / s16; err += g.a * (x - Math.round(x)) ** 2; }
       if (err < bestErr) { bestErr = err; phase = ph; }
     }
     // Snap to sixteenths; notes landing on the same one join.
-    const events = [];
-    for (const g of groups) {
-      const slot = Math.round((g.t - phase) / s16);
-      const end = Math.max(...g.notes.map((n) => n.t + n.d));
-      const last = events[events.length - 1];
-      if (last && last.slot === slot) {
-        g.notes.forEach((n) => { if (!last.pitches.includes(n.p) && last.pitches.length < tuning.length) last.pitches.push(n.p); });
-        last.end = Math.max(last.end, end); last.a += g.a;
-      } else events.push({ slot, pitches: g.notes.map((n) => n.p), end, a: g.a });
-    }
-    events.forEach((e) => e.pitches.sort((a, b) => a - b));
+    parts.forEach((part) => {
+      const strings = part.tuning.length, events = [];
+      for (const g of part.groups) {
+        const slot = Math.round((g.t - phase) / s16);
+        const end = Math.max(...g.notes.map((n) => n.t + n.d));
+        const last = events[events.length - 1];
+        if (last && last.slot === slot) {
+          g.notes.forEach((n) => { if (!last.pitches.includes(n.p) && last.pitches.length < strings) last.pitches.push(n.p); });
+          last.end = Math.max(last.end, end); last.a += g.a; last.tr = Math.max(last.tr, g.tr || 0);
+        } else events.push({ slot, pitches: g.notes.map((n) => n.p), end, a: g.a, tr: g.tr || 0 });
+      }
+      events.forEach((e) => e.pitches.sort((x, y) => x - y));
+      part.events = events;
+    });
     // Where the bar lines fall: the pickup that puts the strongest notes on the beats.
     const BAR = (o.beats || 4) * 4; // sixteenths in a bar
-    const first = events[0].slot;
+    const first = Math.min(...parts.filter((p) => p.events.length).map((p) => p.events[0].slot));
+    const lead = parts[0].events.length ? parts[0].events : parts.flatMap((p) => p.events);
     let pad = 0, padScore = -1;
     for (let p = 0; p < BAR; p++) {
       let sc = 0;
-      for (const e of events) { const x = (e.slot - first + p) % BAR; sc += e.a * (x === 0 ? 3 : x % 4 === 0 ? 1.2 : x % 2 === 0 ? 0.3 : 0); }
+      for (const e of lead) { const x = (e.slot - first + p) % BAR; sc += e.a * (x === 0 ? 3 : x % 4 === 0 ? 1.2 : x % 2 === 0 ? 0.3 : 0); }
       if (sc > padScore + 1e-9) { padScore = sc; pad = p; }
     }
-    events.forEach((e) => { e.slot = e.slot - first + pad; });
-    const frets = fingering(events, tuning, maxFret, o);
-    // Lay out the beats: the note, held with ties while it rings, then rests up to the next one.
-    const timeline = []; // {from, len, notes or null for a rest}
-    if (pad) timeline.push({ from: 0, len: pad, notes: null });
-    events.forEach((e, i) => {
-      const startT = (e.slot - pad + first) * s16 + phase;
-      const held = Math.max(1, Math.round((e.end - startT) / s16));
-      const gap = i + 1 < events.length ? Math.max(1, events[i + 1].slot - e.slot) : Math.min(16, held);
-      const ring = Math.min(gap, held);
-      const notes = {};
-      (frets[i] || []).forEach((x) => { notes[x.row] = { f: x.f }; });
-      if (o.distorted && ring <= 2 && gap <= 2 && Object.keys(notes).length) Object.values(notes).forEach((n) => { n.pm = 1; });
-      timeline.push({ from: e.slot, len: ring, notes });
-      if (gap > ring) timeline.push({ from: e.slot + ring, len: gap - ring, notes: null });
-    });
-    const bars = [];
-    const beatAt = (slot) => { const b = Math.floor(slot / BAR); while (bars.length <= b) bars.push({ ts: bars.length ? null : [BAR / 4, 4], tempo: null, section: '', beats: [] }); return bars[b]; };
-    for (const seg of timeline) {
-      let at = seg.from, left = seg.len, firstPiece = true;
-      while (left > 0) {
-        const room = BAR - (at % BAR), take = Math.min(left, room);
-        for (const [len, d, dots] of split(take)) {
-          let notes = {};
-          if (seg.notes) {
-            notes = firstPiece ? seg.notes : Object.fromEntries(Object.entries(seg.notes).map(([r, n]) => [r, { f: n.f, t: 1 }]));
-            firstPiece = false;
+    // Each part is laid out on the same grid: the note, held with ties while it rings, then rests
+    // up to the next one. Tremolo-picked notes are picked again in every piece instead of tied.
+    parts.forEach((part) => {
+      const events = part.events;
+      events.forEach((e) => { e.slot = e.slot - first + pad; });
+      const frets = fingering(events, part.tuning, maxFret, o);
+      const timeline = [];
+      if (events.length && events[0].slot > 0) timeline.push({ from: 0, len: events[0].slot, notes: null });
+      events.forEach((e, i) => {
+        const startT = (e.slot - pad + first) * s16 + phase;
+        const held = Math.max(1, Math.round((e.end - startT) / s16));
+        const gap = i + 1 < events.length ? Math.max(1, events[i + 1].slot - e.slot) : Math.min(16, held);
+        const ring = Math.min(gap, held);
+        const notes = {};
+        (frets[i] || []).forEach((x) => { notes[x.row] = { f: x.f }; });
+        const per = e.tr * s16; // picks in a sixteenth
+        const tp = e.tr ? (per >= 1.5 ? 32 : per >= 0.75 ? 16 : 8) : 0;
+        if (!tp && o.distorted && part.inst !== 'bass' && ring <= 2 && gap <= 2 && Object.keys(notes).length) Object.values(notes).forEach((n) => { n.pm = 1; });
+        timeline.push({ from: e.slot, len: ring, notes, tp });
+        if (gap > ring) timeline.push({ from: e.slot + ring, len: gap - ring, notes: null });
+      });
+      const bars = [];
+      const beatAt = (slot) => { const b = Math.floor(slot / BAR); while (bars.length <= b) bars.push([]); return bars[b]; };
+      for (const seg of timeline) {
+        let at = seg.from, left = seg.len, firstPiece = true;
+        while (left > 0) {
+          const room = BAR - (at % BAR), take = Math.min(left, room);
+          // A note can carry at most three tremolo marks, each halving its length: thirty-seconds fit
+          // on a quarter note at most, sixteenths on a half.
+          for (const [len, d, dots] of split(take, seg.tp === 32 ? 4 : seg.tp === 16 ? 8 : 16)) {
+            let notes = {};
+            const hasNotes = seg.notes && Object.keys(seg.notes).length;
+            if (seg.notes) {
+              if (firstPiece) notes = seg.notes;
+              else notes = Object.fromEntries(Object.entries(seg.notes).map(([r, n]) => [r, seg.tp ? { ...n } : { f: n.f, t: 1 }]));
+              firstPiece = false;
+            }
+            const bt = { d, notes };
+            if (dots) bt.dots = 1;
+            if (seg.tp && hasNotes && seg.tp > d) bt.tp = seg.tp;
+            beatAt(at).push(bt);
+            at += len;
           }
-          const bt = { d, notes };
-          if (dots) bt.dots = 1;
-          beatAt(at).beats.push(bt);
-          at += len;
+          left -= take;
         }
-        left -= take;
       }
+      part.bars = bars;
+    });
+    const nBars = Math.max(1, ...parts.map((p) => p.bars.length));
+    const fill = (beats) => {
+      const used = (beats || []).reduce((s, b) => s + (16 / b.d) * (b.dots ? 1.5 : 1), 0);
+      return (beats || []).concat(rests(BAR - Math.round(used)));
+    };
+    const ids = parts.map((p, k) => `l${k}`);
+    const bars = [];
+    for (let i = 0; i < nBars; i++) {
+      const bar = { ts: i ? null : [BAR / 4, 4], tempo: null, section: '', beats: fill(parts[0].bars[i]) };
+      if (parts.length > 1) bar.other = Object.fromEntries(parts.slice(1).map((p, k) => [ids[k + 1], fill(p.bars[i])]));
+      bars.push(bar);
     }
-    // Fill the last bar with rests.
-    const lastBar = bars[bars.length - 1];
-    const used = lastBar.beats.reduce((s, b) => s + (16 / b.d) * (b.dots ? 1.5 : 1), 0);
-    for (const [, d, dots] of split(BAR - Math.round(used))) { const bt = { d, notes: {} }; if (dots) bt.dots = 1; lastBar.beats.push(bt); }
+    const layers = parts.length > 1
+      ? parts.map((p, k) => (k === 0 ? { id: 'l0', name: p.name } : { id: ids[k], name: p.name, inst: p.inst, tuning: p.tuning.slice(), capo: 0 }))
+      : [{ id: 'l0', name: '' }];
     return {
       bpm,
-      notes: events.reduce((s, e) => s + e.pitches.length, 0),
+      tuning,
+      parts: parts.map((p) => p.name || 'Guitar'),
+      notes: parts.reduce((s, p) => s + p.events.reduce((t, e) => t + e.pitches.length, 0), 0),
       song: {
         title: o.title || 'Untitled', artist: o.artist || '', tempo: bpm,
-        inst: o.sound === 'acoustic' ? 'acoustic' : 'electric',
+        inst: parts[0].inst,
         tone: (() => { const t = { ...(window.RBTone ? RBTone.DEFAULT : {}), drive: o.distorted ? 'lead' : 'clean' }; delete t.inst; return t; })(),
-        tuning: tuning.slice(), capo: 0, bars,
+        tuning: tuning.slice(), capo: 0, bars, layers, active: 0,
       },
     };
   }
@@ -414,6 +604,7 @@
       ratio: 1.3, lowRatio: o.distorted ? 1.3 : 2,
       complete: !!o.distorted, completeOnset: 0.55, completeFrame: 0.15, // fill in power chords
       minAmp: 0,
+      tremolo: true, tremFrame: 0.2, tremOnset: 0.3, tremMinLen: 0.3, tremSharp: 0.44, tremEven: 0.7, tremNear: 4, // tremolo picking: runs of fast picks on one held pitch
     };
   }
 
@@ -437,14 +628,16 @@
     onProgress('Writing the tab', 1);
     await new Promise((r) => setTimeout(r, 0));
     const st = settings(o);
-    const tun = o.tuning;
-    const range = { minMidi: Math.min(...tun), maxMidi: Math.max(...tun) + 22 };
-    const notes = completeChords(toNotes(frames.map((r) => r.slice()), onsets.map((r) => r.slice()), { ...st, ...range }), frames, onsets, { ...st, ...range });
+    const tun = o.tuning || AUTO_TUNINGS[0];
+    // Listen down to a five-string bass's low B when the bass gets its own layer or the tuning is to be found.
+    const range = { minMidi: o.split || !o.tuning ? 23 : Math.min(...tun), maxMidi: Math.max(...tun) + 22 };
+    const found = toNotes(frames.map((r) => r.slice()), onsets.map((r) => r.slice()), { ...st, ...range });
+    const notes = tremolos(completeChords(found, frames, onsets, { ...st, ...range }), frames, onsets, { ...st, ...range });
     const res = toSong(notes, { ...o, ...st, length: to - from });
     if (!res) throw new Error('No guitar notes were found in that part. Try a part where the guitar is clearer.');
     res.raw = notes;
     return res;
   }
 
-  window.RBTranscribe = { decode, transcribe, toSong, settings, getModel, prepare, runModel, toNotes, dropOvertones, completeChords };
+  window.RBTranscribe = { decode, transcribe, toSong, settings, getModel, prepare, runModel, toNotes, dropOvertones, completeChords, tremolos, findTuning };
 })();

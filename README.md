@@ -72,11 +72,11 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 | `supabase/schema.sql` | Tables, row-level security, storage bucket |
 | `vendor/alphatab/` | alphaTab 1.9.0 (MPL-2.0), its font and SoundFont, unmodified |
 | `vendor/soundfont/` | FluidR3 Mono GM sound bank (MIT, from MuseScore 3.6.2) with its licence; loaded after the small Sonivox bank so playback never waits |
-| `js/transcribe.js` | Recording to tab, on the device: runs Basic Pitch, then fits the notes to a beat grid, strings and frets |
+| `js/transcribe.js` | Recording to tab, on the device: runs Basic Pitch, finds the tuning and tremolo picking, splits bass and lead onto their own layers, then fits the notes to a beat grid, strings and frets |
 | `vendor/basic-pitch/` | Spotify's Basic Pitch model (Apache-2.0), loaded only when someone turns a recording into a tab |
 | `vendor/three/` | three.js 0.170.0 (MIT), loaded for the 3D guitar |
 | `vendor/tfjs/` | TensorFlow.js 3.21.0 (Apache-2.0), loaded with the model |
 
 ## Not in this version
 
-Separating the guitar from a full band mix, or splitting a recording into lead and rhythm layers. A recording becomes one layer. Recordings are turned into tabs on the device with Basic Pitch, which works best when the guitar is alone or stands out; with drums, bass and vocals in the mix it misses more notes.
+Separating instruments by sound. A recording is split into layers by register only: notes under the guitar's lowest string become a bass layer, and with a distorted sound a melody well above the chords becomes a lead guitar layer. Two guitars in the same range stay on one layer, and keyboards or vocals in the guitar's range are heard as guitar. Recordings are turned into tabs on the device with Basic Pitch, which works best when the guitar is alone or stands out; with drums, bass and vocals in the mix it misses more notes. Tremolo picking is written as tremolo marks on chords that last as long as they ring.

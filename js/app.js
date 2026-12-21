@@ -432,11 +432,15 @@
                   <option value="acoustic">Acoustic</option>
                   <option value="distorted">Distorted</option>
                 </select></label>
-                <label class="field"><span>Tuning</span><select id="auTuning">${[6, 7, 8].map((n) => `<optgroup label="${n} strings">${RBEditor.TUNINGS[n].map((t) => `<option value="${t.t.join(',')}">${esc(t.name)}${n === 6 ? '' : ` (${n})`}</option>`).join('')}</optgroup>`).join('')}</select></label>
+                <label class="field"><span>Tuning</span><select id="auTuning"><option value="auto">Find it (6 strings)</option>${[6, 7, 8].map((n) => `<optgroup label="${n} strings">${RBEditor.TUNINGS[n].map((t) => `<option value="${t.t.join(',')}">${esc(t.name)}${n === 6 ? '' : ` (${n})`}</option>`).join('')}</optgroup>`).join('')}</select></label>
                 <label class="field"><span>Tempo <em>(blank: find it)</em></span><input id="auBpm" type="number" min="40" max="240" inputmode="numeric" placeholder="Auto"></label>
                 <label class="field"><span>Beats per bar</span><select id="auBeats"><option value="4">4</option><option value="3">3</option></select></label>
+                <label class="field"><span>Parts</span><select id="auParts">
+                  <option value="split">Guitar, lead and bass as layers</option>
+                  <option value="one">One guitar part</option>
+                </select></label>
               </div>
-              <p class="hint">Works best on a part where the guitar plays alone or stands out. Expect to fix some notes in the editor afterwards; with drums, bass or vocals in the mix it will miss more.</p>
+              <p class="hint">Works best on a part where the guitar plays alone or stands out. Expect to fix some notes in the editor afterwards; with drums, bass or vocals in the mix it will miss more. Layers are split by how high the notes are: bass below the guitar, and (with a distorted sound) a melody high over the chords. Two guitars playing in the same range stay on one layer.</p>
               <div class="au-progress" id="auProg" hidden>
                 <span class="au-bar"><i id="auBar"></i></span>
                 <span class="au-status" id="auStatus"></span>
@@ -660,7 +664,8 @@
         const sound = $('#auSound').value;
         const res = await RBTranscribe.transcribe(audio.buffer, {
           from, to: end, bpm, beats: Number($('#auBeats').value) || 4,
-          tuning: $('#auTuning').value.split(',').map(Number),
+          tuning: $('#auTuning').value === 'auto' ? null : $('#auTuning').value.split(',').map(Number),
+          split: $('#auParts').value === 'split',
           sound, distorted: sound === 'distorted',
           title, artist: $('#artist').value.trim(),
         }, show, () => cancelled);
@@ -670,7 +675,10 @@
         auPlayer.load();
         URL.revokeObjectURL(audio.url);
         audio = null; file = null;
-        toast(`Found ${res.notes} ${res.notes === 1 ? 'note' : 'notes'} at ${res.bpm} BPM. Check it over, then save.`);
+        const parts = res.parts.length > 1 ? `, on ${res.parts.length} layers (${res.parts.map((x) => x.replace(/ \(.*\)$/, '')).join(', ').toLowerCase()})` : '';
+        const named = (RBEditor.TUNINGS[res.tuning.length] || []).find((t) => t.t.join() === res.tuning.join());
+        const tuned = $('#auTuning').value === 'auto' && named ? ` in ${named.name.replace(/^Standard$/, 'standard tuning')}` : '';
+        toast(`Found ${res.notes} ${res.notes === 1 ? 'note' : 'notes'} at ${res.bpm} BPM${tuned}${parts}. Check it over, then save.`);
         location.hash = '#/create/from-audio';
       } catch (ex) {
         prog.hidden = true;

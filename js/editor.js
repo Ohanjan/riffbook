@@ -229,7 +229,12 @@
     if (bt.dots === 2) fx.push('dd'); else if (bt.dots) fx.push('d');
     if (bt.tu) fx.push(`tu ${bt.tu}`);
     if (bt.gr) fx.push(bt.gr === 'o' ? 'gr ob' : 'gr');
-    if ([8, 16, 32].includes(bt.tp)) fx.push(`tp ${bt.tp}`);
+    if ([8, 16, 32].includes(bt.tp)) {
+      // alphaTab counts tremolo marks from the note's own length (each mark halves it), so a quarter
+      // note picked in sixteenths has two marks but a half note needs three. Up to three marks fit.
+      const marks = Math.min(3, Math.round(Math.log2(bt.tp / (bt.gr ? 8 : bt.d))));
+      if (marks >= 1) fx.push(`tp ${[8, 16, 32][marks - 1]}`);
+    }
     if (['tt', 's', 'p'].includes(bt.tq)) fx.push(bt.tq);
     if (bt.fi) fx.push('f');
     if (bt.sm) fx.push(bt.sm === 'u' ? 'bu' : 'bd');
