@@ -6,7 +6,7 @@ A tab player for practice that runs in the browser. Open Guitar Pro, MusicXML or
 
 ## What it does
 
-- **Player:** tab, notation or both; speed 25–150 %; loop a section by dragging across bars; speed trainer that adds a few percent each loop; metronome and count-in; three sizes. Tabs with several parts (lead, rhythm, bass) show one part at a time as a stack of sheets: the tabs above the score bring another part to the top while everything keeps playing, and each part can be muted.
+- **Player:** tab, notation or both; speed 25–150 %; loop a section by dragging across bars; speed trainer that adds a few percent each loop; metronome and count-in; three sizes. Tabs with several parts (lead, rhythm, bass) show one part at a time as a stack of sheets: the tabs above the score bring another part to the top while everything keeps playing, and each part can be muted. Under the score, a guitar neck (`js/neck.js`, shared with the editor) shows the part on top: the notes being played light up, the next ones wait as dark discs, and the neck slides along to follow them. It can be hidden under More.
 - **Adding tabs:** upload `.gp`, `.gp3`–`.gp5`, `.gpx`, MusicXML (`.xml`, `.musicxml`, `.mxl`), Capella (`.capx`) or alphaTex (`.tex`) up to 5 MB, or paste a plain-text tab. Text tabs carry no rhythm, so note lengths are guessed from the spacing; tuning is read from the string names (`D|` on the low string becomes drop D).
 - **Tab editor** (`#/create`, or **Edit tab** on any of your own tabs): type frets into a tab grid or tap them on the guitar neck, and the score is redrawn underneath as you go.
   - The neck is drawn in CSS: rosewood, nickel frets, a bone nut, pearl dots, wound low strings (bronze on acoustic) and the body with a pickup at the end. Frets get narrower up the neck, but never below 38 px on a phone. It slides to follow the notes you're on, and while playing the notes light up as they sound.
@@ -56,6 +56,7 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 | `js/lessons.js` | Lectern lessons |
 | `js/mode.js` | Applies dark mode before the first paint |
 | `js/player.js` | Player, looping, speed trainer, YouTube sync |
+| `js/neck.js` | The guitar neck drawn in HTML and CSS, for the editor and tab pages |
 | `js/editor.js` | Tab editor: the grid, fretboard, alphaTex writer and reader |
 | `js/tone.js` | Amp, speaker cabinet and room for the guitar sound |
 | `js/texttab.js` | Plain-text tab to alphaTex |

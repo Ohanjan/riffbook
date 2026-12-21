@@ -90,6 +90,7 @@
       this.trainer = { on: false, step: 5, target: 100 };
       this.notation = localStorage.getItem('rb.notation') || 'tab';
       this.scale = Number(localStorage.getItem('rb.zoom')) || 1;
+      this.neckOn = localStorage.getItem('rb.neck') !== 'off';
       this.useVideo = false;
       this.syncing = null;
       this.playSeconds = 0;
@@ -106,6 +107,9 @@
             <div class="score-scroll" data-el="scroll">
               <div class="score-loading" data-el="loading"><span class="strings-loader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>Loading tab</div>
               <div class="score" data-el="score"></div>
+            </div>
+            <div class="tab-neck" data-el="neck" hidden>
+              <div class="ed-board neck-show" data-el="neckBoard" aria-hidden="true"></div>
             </div>
           </div>
           <aside class="video-side" data-el="videoSide" ${it.youtube && it.youtube.id ? '' : 'hidden'}>
@@ -157,6 +161,13 @@
                   <button data-act="zoom" data-v="1.25" aria-pressed="${this.scale === 1.25}">L</button>
                 </div>
               </div>
+              ${this.hooks.neck ? `<div class="more-row">
+                <span class="t-label">Guitar neck</span>
+                <div class="seg" role="group" aria-label="Guitar neck">
+                  <button data-act="neck" data-v="on" aria-pressed="${this.neckOn}">Show</button>
+                  <button data-act="neck" data-v="off" aria-pressed="${!this.neckOn}">Hide</button>
+                </div>
+              </div>` : ''}
               <div class="more-row" data-el="trainerRow">
                 <span class="t-label">Trainer</span>
                 <label class="inline">Add <select data-el="trStep"><option>2</option><option selected>5</option><option>10</option></select> % each loop, up to
@@ -168,6 +179,11 @@
       this.el = {};
       this.root.querySelectorAll('[data-el]').forEach((n) => { this.el[n.dataset.el] = n; });
       this.root.addEventListener('click', (e) => this.onClick(e));
+      // Leave room under the page for the playback bar, however many lines it wraps onto.
+      if (window.ResizeObserver) {
+        this.barRO = new ResizeObserver(() => this.root.style.setProperty('--t-h', `${Math.ceil(this.el.transport.getBoundingClientRect().height)}px`));
+        this.barRO.observe(this.el.transport);
+      }
       this.el.speed.addEventListener('input', () => {
         const v = Number(this.el.speed.value);
         this.setSpeed(this.useVideo && this.yt ? this.nextVideoRate(v, 0) : v);
@@ -230,7 +246,7 @@
       api.playerReady.on(() => { this.ready = true; this.setPlayEnabled(true); this.applyState(); if (this.useVideo) this.attachVideoHandler(); this.upgradeSound(api); });
       api.playerStateChanged.on((e) => this.onState(e));
       api.playerPositionChanged.on((e) => this.onPosition(e));
-      api.playedBeatChanged.on((beat) => { this.setBar(beat.voice.bar.index + 1); if (this.hooks.onBeat) this.hooks.onBeat(beat); });
+      api.playedBeatChanged.on((beat) => { this.setBar(beat.voice.bar.index + 1); this.neckBeat(beat); if (this.hooks.onBeat) this.hooks.onBeat(beat); });
       api.playerFinished.on(() => this.onLoopEnd());
       // Drag across beats to pick a section; releasing loops it. A plain click just moves the cursor.
       let dragStart = null;
@@ -299,6 +315,7 @@
       this.muted = (this.muted || []).filter((i) => tracks[i]);
       if (this.muted.length) this.api.changeTrackMute(this.muted.map((i) => tracks[i]), true);
       this.paintSheets();
+      this.paintNeck();
       if (tracks.length > 1) this.api.renderTracks(this.shownTracks.map((i) => tracks[i]));
       if (this.useVideo && this.item.youtube && this.item.youtube.sync && this.item.youtube.sync.length) {
         score.applyFlatSyncPoints(this.item.youtube.sync);
@@ -372,6 +389,52 @@
         </div>`;
       }).join('')}</div>`;
     }
+    // The guitar neck under the score (tab pages): the part on top of the stack, with the notes being
+    // played lit up and the next ones waiting, sliding along the neck as the music moves.
+    paintNeck() {
+      const box = this.el.neck;
+      if (!box) return;
+      const t = this.hooks.neck && this.neckOn && this.score ? this.score.tracks[(this.shownTracks || [0])[0]] : null;
+      const st = t && !t.staves.some((x) => x.isPercussion) ? t.staves.find((x) => x.stringTuning && x.stringTuning.tunings && x.stringTuning.tunings.length) : null;
+      box.hidden = !st;
+      this.root.classList.toggle('has-neck', !!st);
+      this.neck = null;
+      if (!st || !window.RBNeck) return;
+      const tuning = st.stringTuning.tunings.slice();
+      const prog = t.playbackInfo ? t.playbackInfo.program : 25;
+      const inst = prog === 24 || prog === 25 ? 'acoustic' : (prog >= 32 && prog <= 39) || (tuning.length <= 5 && tuning[0] < 50) ? 'bass' : 'electric';
+      const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+      RBNeck.build(this.el.neckBoard, { tuning, names: tuning.map((m) => NAMES[((m % 12) + 12) % 12]), inst, interactive: false });
+      this.neck = { track: t.index, n: tuning.length };
+      if (this.lastBeat && this.lastBeat.voice.bar.staff.track.index === t.index) { this.neckBeat(this.lastBeat); return; }
+      // Nothing played yet: the first notes wait on the neck.
+      try {
+        let first = st.bars[0].voices[0].beats[0];
+        while (first && !first.notes.length && first.nextBeat) first = first.nextBeat;
+        const cells = (first ? first.notes : []).filter((x) => !x.isDead).map((x) => this.el.neckBoard.querySelector(`[data-r="${tuning.length - x.string}"][data-f="${x.fret}"]`)).filter(Boolean);
+        cells.forEach((c) => c.classList.add('is-next'));
+        RBNeck.pan(this.el.neckBoard, cells);
+      } catch (e) { /* an empty part */ }
+    }
+    neckBeat(beat) {
+      this.lastBeat = beat;
+      const nk = this.neck, board = this.el.neckBoard;
+      if (!nk || !beat || !beat.voice) return;
+      let track = -1;
+      try { track = beat.voice.bar.staff.track.index; } catch (e) { /* unknown */ }
+      if (track !== nk.track) return;
+      board.querySelectorAll('.on, .is-sound, .is-next').forEach((x) => x.classList.remove('on', 'is-sound', 'is-next'));
+      const cells = (b) => (b && b.notes ? b.notes : []).filter((note) => !note.isDead)
+        .map((note) => board.querySelector(`[data-r="${nk.n - note.string}"][data-f="${note.fret}"]`)).filter(Boolean);
+      const now = cells(beat);
+      now.forEach((c) => c.classList.add(this.playing ? 'is-sound' : 'on'));
+      // The next notes to play, waiting as dark discs.
+      let next = beat.nextBeat;
+      while (next && !next.notes.length && next.nextBeat) next = next.nextBeat;
+      cells(next).forEach((c) => { if (!c.classList.contains('is-sound') && !c.classList.contains('on')) c.classList.add('is-next'); });
+      RBNeck.pan(board, now.length ? now : cells(next));
+    }
+
     // Brings another layer to the top of the stack. Playback carries on.
     showTracks(list, flip) {
       const tracks = this.score ? this.score.tracks : null;
@@ -379,6 +442,7 @@
       if (this.shownTracks && list.join() === this.shownTracks.join()) return;
       this.shownTracks = list;
       this.paintSheets();
+      this.paintNeck();
       if (flip) {
         const sc = this.el.scroll;
         sc.classList.remove('is-flip');
@@ -408,6 +472,7 @@
       b.innerHTML = playing ? ICON.pause : ICON.play;
       b.setAttribute('aria-label', playing ? 'Pause' : 'Play');
       this.root.classList.toggle('is-playing', playing);
+      if (this.lastBeat) this.neckBeat(this.lastBeat);
       if (this.hooks.onPlay) this.hooks.onPlay(playing, this.speed / 100);
       if (playing) {
         this.tickStart = performance.now();
@@ -580,6 +645,12 @@
           api.updateSettings(); api.render();
           break;
         case 'track': this.showTracks([Number(b.dataset.i)], true); break;
+        case 'neck':
+          this.neckOn = b.dataset.v === 'on';
+          try { localStorage.setItem('rb.neck', this.neckOn ? 'on' : 'off'); } catch (err) { /* not remembered */ }
+          b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+          this.paintNeck();
+          break;
         case 'mute': {
           const i = Number(b.dataset.i), t = this.score.tracks[i];
           const on = !this.muted.includes(i);
@@ -777,6 +848,7 @@
     }
 
     destroy() {
+      if (this.barRO) this.barRO.disconnect();
       this.flushPractice();
       clearInterval(this.practiceTimer);
       clearInterval(this.ytTimer);

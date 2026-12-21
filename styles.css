@@ -329,7 +329,7 @@ h2 { font-weight: 700; font-size: 15px; text-transform: uppercase; letter-spacin
 .tab-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
 /* ---------- player ---------- */
-.player { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 28px; padding-bottom: 150px; }
+.player { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 28px; padding-bottom: max(150px, calc(var(--t-h, 0px) + 24px)); }
 .has-video .player { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); }
 .player-main { min-width: 0; }
 .score-scroll {
@@ -1237,4 +1237,23 @@ body::after {
   .sheet-tab-name { max-width: 12ch; }
   .ed-sheet[data-behind]:not([data-behind="0"]), .has-sheets .score-scroll { margin-right: 10px; }
   [data-behind="2"], [data-behind="3"] { box-shadow: 5px 5px 0 -1px var(--sheet), 5px 5px 0 0 var(--rule), 10px 10px 0 -1px var(--sheet), 10px 10px 0 0 var(--rule); }
+}
+
+/* The neck under the score on tab pages. */
+.tab-neck { margin-top: 14px; }
+.tab-neck[hidden] { display: none; }
+.neck-show { --row: 26px; cursor: default; }
+.neck-show .fb-f { cursor: default; }
+.neck-show .fb-f:not(.on, .is-sound, .is-next):hover i { background: none; box-shadow: none; color: transparent; }
+.neck-show .fb-f i { width: 22px; height: 22px; font-size: 11px; }
+.has-neck .score-scroll { height: max(300px, calc(100dvh - 330px - 230px)); }
+/* What's coming next: a dark disc with its fret number. */
+.fb-f.is-next i {
+  background: radial-gradient(circle at 36% 30%, #4a3a33, #1c1310 70%);
+  color: #ffc896; box-shadow: 0 0 0 1.5px rgb(255 170 100 / 0.55), 0 3px 5px rgb(0 0 0 / 0.5);
+  transition: background 0.12s, box-shadow 0.12s, transform 0.12s;
+}
+@media (max-width: 640px) {
+  .neck-show { --row: 26px; }
+  .has-neck .score-scroll { height: max(280px, calc(100dvh - 300px - 220px)); }
 }
