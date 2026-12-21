@@ -583,7 +583,7 @@
     $('#text').addEventListener('input', () => {
       const r = convert();
       $('#textInfo').textContent = r.ok
-        ? `Found ${r.bars} ${r.bars === 1 ? 'bar' : 'bars'} and ${r.notes} notes on ${r.strings} strings (${r.tuning.join(' ')}). Note lengths are guessed from the spacing.`
+        ? `Found ${r.bars} ${r.bars === 1 ? 'bar' : 'bars'} and ${r.notes} notes on ${r.strings} strings (${r.tuning.join(' ')})${r.parts > 1 ? `, in ${r.parts} parts` : ''}. Note lengths are guessed from the spacing.`
         : ($('#text').value.trim() ? r.error : 'Text tabs don’t include rhythm, so note lengths are guessed from the spacing. Use the preview to check.');
     });
     let previewPlayer = null;

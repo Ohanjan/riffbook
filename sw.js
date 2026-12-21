@@ -1,13 +1,13 @@
 // Offline copy of the site itself. Tabs live in IndexedDB or the account, not here.
 // Change CACHE after editing any file listed below so browsers fetch the new versions.
-const CACHE = 'riffbook-45';
+const CACHE = 'riffbook-46';
 // The big sound bank lives in its own cache, so a new release doesn't make everyone download it again.
 const SOUNDS = 'riffbook-sounds-1';
 const FILES = [
-  './', 'index.html', 'styles.css?v=45', 'manifest.webmanifest', 'icons/mark.svg',
+  './', 'index.html', 'styles.css?v=46', 'manifest.webmanifest', 'icons/mark.svg',
   'privacy.html', 'terms.html', 'copyright.html', 'credits.html', 'legal.js',
   'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2',
-  'js/config.js?v=45', 'js/cloud.js?v=45', 'js/store.js?v=45', 'js/songs.js?v=45', 'js/lessons.js?v=45', 'js/mode.js?v=45', 'js/texttab.js?v=45', 'js/cover.js?v=45', 'js/tone.js?v=45', 'js/neck.js?v=45', 'js/guitar3d.js?v=45', 'js/player.js?v=45', 'js/editor.js?v=45', 'js/transcribe.js?v=45', 'js/app.js?v=45',
+  'js/config.js?v=46', 'js/cloud.js?v=46', 'js/store.js?v=46', 'js/songs.js?v=46', 'js/lessons.js?v=46', 'js/mode.js?v=46', 'js/texttab.js?v=46', 'js/cover.js?v=46', 'js/tone.js?v=46', 'js/neck.js?v=46', 'js/guitar3d.js?v=46', 'js/player.js?v=46', 'js/editor.js?v=46', 'js/transcribe.js?v=46', 'js/app.js?v=46',
   'vendor/alphatab/alphaTab.min.js', 'vendor/alphatab/font/Bravura.woff2', 'vendor/alphatab/font/Bravura.woff',
   'vendor/alphatab/soundfont/sonivox.sf2',
 ];
