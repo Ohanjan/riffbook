@@ -18,6 +18,7 @@
   const AUDIO = ['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus', 'webm'];
   const MAX_AUDIO = 80 * 1024 * 1024;
   const MAX_LISTEN = 240; // seconds of a recording turned into a tab at once
+  const MAX_LENGTH = 20 * 60; // longer recordings would need too much memory to open
   let pendingAudio = null; // a tab made from a recording, on its way to the editor
 
   document.title = C.name;
@@ -632,6 +633,8 @@
     async function listen(btn, title) {
       const { from, to, len } = range();
       if (Number.isNaN(from) || Number.isNaN(to)) { err.textContent = 'Write times as minutes:seconds, like 1:05.'; return; }
+      // The whole file is opened in memory, so very long ones (or ones whose length can't be read) are refused.
+      if (len > MAX_LENGTH || (!len && audio.file.size > 25 * 1024 * 1024)) { err.textContent = `That recording is too long to open here. Cut out the part you want first (up to ${MAX_LENGTH / 60} minutes).`; return; }
       if (len && to - from > MAX_LISTEN + 0.5) { err.textContent = `Pick a part up to ${clock(MAX_LISTEN)} long.`; return; }
       if (to - from < 1) { err.textContent = 'Pick at least a second of the recording.'; return; }
       const bpm = Number($('#auBpm').value) || 0;
@@ -651,14 +654,22 @@
         if (!window.RBTranscribe) throw new Error('The note finder couldn’t be loaded. Check your connection and try again.');
         if (!audio.buffer) audio.buffer = await RBTranscribe.decode(audio.file);
         if (cancelled) throw new Error('cancelled');
+        const dur = audio.buffer.duration;
+        const end = Number.isFinite(to) ? Math.min(to, dur) : Math.min(dur, from + MAX_LISTEN);
+        if (end - from > MAX_LISTEN + 0.5) throw new Error(`Pick a part up to ${clock(MAX_LISTEN)} long.`);
         const sound = $('#auSound').value;
         const res = await RBTranscribe.transcribe(audio.buffer, {
-          from, to: Math.min(to, audio.buffer.duration), bpm, beats: Number($('#auBeats').value) || 4,
+          from, to: end, bpm, beats: Number($('#auBeats').value) || 4,
           tuning: $('#auTuning').value.split(',').map(Number),
           sound, distorted: sound === 'distorted',
           title, artist: $('#artist').value.trim(),
         }, show, () => cancelled);
         pendingAudio = { song: res.song, genre: $('#genre').value || '' };
+        // Let go of the recording before leaving the page.
+        auPlayer.removeAttribute('src');
+        auPlayer.load();
+        URL.revokeObjectURL(audio.url);
+        audio = null; file = null;
         toast(`Found ${res.notes} ${res.notes === 1 ? 'note' : 'notes'} at ${res.bpm} BPM. Check it over, then save.`);
         location.hash = '#/create/from-audio';
       } catch (ex) {

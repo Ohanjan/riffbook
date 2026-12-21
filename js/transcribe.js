@@ -425,7 +425,15 @@
     await getModel();
     onProgress('Listening', 0);
     const audio = await prepare(buffer, from, to);
-    const { frames, onsets } = await runModel(audio, (p) => onProgress('Listening', p), cancelled);
+    let out;
+    try { out = await runModel(audio, (p) => onProgress('Listening', p), cancelled); }
+    catch (e) {
+      // If the graphics card gives up partway (it happens on some machines), run on the processor instead.
+      if (e.message === 'cancelled' || tf.getBackend() === 'cpu') throw e;
+      await tf.setBackend('cpu');
+      out = await runModel(audio, (p) => onProgress('Listening (slower)', p), cancelled);
+    }
+    const { frames, onsets } = out;
     onProgress('Writing the tab', 1);
     await new Promise((r) => setTimeout(r, 0));
     const st = settings(o);
