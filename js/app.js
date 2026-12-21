@@ -14,6 +14,11 @@
     permission: 'I have the rights holder’s permission',
   };
   const MAX_FILE = 5 * 1024 * 1024;
+  // Recordings are turned into a tab on this device and never stored or uploaded.
+  const AUDIO = ['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus', 'webm'];
+  const MAX_AUDIO = 80 * 1024 * 1024;
+  const MAX_LISTEN = 240; // seconds of a recording turned into a tab at once
+  let pendingAudio = null; // a tab made from a recording, on its way to the editor
 
   document.title = C.name;
   document.querySelectorAll('[data-name]').forEach((n) => { n.textContent = C.name; });
@@ -405,11 +410,38 @@
         <form id="addForm" class="form" novalidate>
           <div class="mode-file">
             <label class="drop" id="drop">
-              <input type="file" id="file" accept="${ACCEPT.map((x) => '.' + x).join(',')}">
+              <input type="file" id="file" accept="${[...ACCEPT, ...AUDIO].map((x) => '.' + x).join(',')}">
               <span class="drop-big">Drop a file here or choose one</span>
-              <span class="drop-small">Guitar Pro (.gp, .gpx, .gp5, .gp4, .gp3), MusicXML (.xml, .musicxml, .mxl), Capella (.capx) or alphaTex (.tex). Up to 5 MB.</span>
+              <span class="drop-small">Guitar Pro (.gp, .gpx, .gp5, .gp4, .gp3), MusicXML (.xml, .musicxml, .mxl), Capella (.capx) or alphaTex (.tex), up to 5 MB. Or a recording (MP3, WAV, OGG, M4A, FLAC) to turn into a tab.</span>
               <span class="drop-name" id="fileName"></span>
             </label>
+            <div class="au" id="au" hidden>
+              <p class="au-note">The recording stays on this device. It’s listened to here, in your browser, and never uploaded or saved. Only the tab you make from it is kept.</p>
+              <audio id="auPlayer" controls preload="metadata"></audio>
+              <div class="au-range">
+                <label class="field"><span>From</span><input id="auFrom" inputmode="decimal" autocomplete="off" value="0:00"></label>
+                <button class="btn btn-small btn-quiet" type="button" data-au-set="auFrom">Start here</button>
+                <label class="field"><span>To</span><input id="auTo" inputmode="decimal" autocomplete="off"></label>
+                <button class="btn btn-small btn-quiet" type="button" data-au-set="auTo">End here</button>
+              </div>
+              <p class="hint" id="auLen"></p>
+              <div class="au-opts">
+                <label class="field"><span>Guitar sound</span><select id="auSound">
+                  <option value="clean">Clean electric</option>
+                  <option value="acoustic">Acoustic</option>
+                  <option value="distorted">Distorted</option>
+                </select></label>
+                <label class="field"><span>Tuning</span><select id="auTuning">${[6, 7, 8].map((n) => `<optgroup label="${n} strings">${RBEditor.TUNINGS[n].map((t) => `<option value="${t.t.join(',')}">${esc(t.name)}${n === 6 ? '' : ` (${n})`}</option>`).join('')}</optgroup>`).join('')}</select></label>
+                <label class="field"><span>Tempo <em>(blank: find it)</em></span><input id="auBpm" type="number" min="40" max="240" inputmode="numeric" placeholder="Auto"></label>
+                <label class="field"><span>Beats per bar</span><select id="auBeats"><option value="4">4</option><option value="3">3</option></select></label>
+              </div>
+              <p class="hint">Works best on a part where the guitar plays alone or stands out. Expect to fix some notes in the editor afterwards; with drums, bass or vocals in the mix it will miss more.</p>
+              <div class="au-progress" id="auProg" hidden>
+                <span class="au-bar"><i id="auBar"></i></span>
+                <span class="au-status" id="auStatus"></span>
+                <button class="btn btn-small btn-quiet" type="button" id="auCancel">Cancel</button>
+              </div>
+            </div>
           </div>
           <div class="mode-text" hidden>
             <label class="field"><span>Tab text</span>
@@ -423,7 +455,7 @@
             <label class="field"><span>Artist <em>(optional)</em></span><input id="artist" autocomplete="off" maxlength="120"></label>
           </div>
           <label class="field field-genre"><span>Genre <em>(sets the mood of its page)</em></span><select id="genre">${GENRE_OPTS('')}</select></label>
-          <div class="cover-pick">
+          <div class="cover-pick" id="coverPick">
             <span class="cover-pick-sleeve" id="coverPrev"></span>
             <label class="field"><span>Cover <em>(optional)</em></span><input type="file" id="coverFile" accept="image/jpeg,image/png,image/webp,image/gif,image/avif"></label>
             <p class="hint">An image for the record sleeve. The tab’s page takes its colours from it. You can also pick a plain colour later.</p>
@@ -433,13 +465,15 @@
             <span>I have the right to use this file and cover for my own practice. I understand uploads are private and I’m responsible for what I add (see the <a href="terms.html" target="_blank">terms</a>).</span>
           </label>
           <p class="form-error" id="addErr" role="alert"></p>
-          <div class="row-btns"><button class="btn btn-accent" type="submit">Save and open</button><button class="btn btn-quiet" type="button" id="previewBtn" hidden>Preview</button></div>
+          <div class="row-btns"><button class="btn btn-accent" type="submit" id="addBtn">Save and open</button><button class="btn btn-quiet" type="button" id="previewBtn" hidden>Preview</button></div>
         </form>
         <div class="preview" id="preview" hidden></div>
       </section>`;
 
     let mode = 'file';
     let file = null;
+    let audio = null; // {file, url, buffer}
+    let cancelled = false;
     let cover = null;
     const showCover = () => {
       $('#coverPrev').innerHTML = Cover.sleeve({ ...(cover || {}), title: $('#title').value.trim() || 'Untitled', artist: $('#artist').value.trim() });
@@ -460,15 +494,76 @@
       $('.mode-file').hidden = mode !== 'file';
       $('.mode-text').hidden = mode !== 'text';
       $('#previewBtn').hidden = mode !== 'text';
+      showAudio();
       err.textContent = '';
     }));
+    // ---- a recording, turned into a tab here ----
+    const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}${t % 1 >= 0.05 ? '.' + Math.round((t % 1) * 10) % 10 : ''}`;
+    const secs = (v) => {
+      v = String(v || '').trim().replace(',', '.');
+      if (!v) return null;
+      const m = v.match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
+      return m ? (Number(m[1] || 0) * 60 + Number(m[2])) : NaN;
+    };
+    const isAudio = () => mode === 'file' && audio && file === audio.file;
+    function showAudio() {
+      const on = isAudio();
+      $('#au').hidden = !on;
+      $('#coverPick').hidden = on;
+      $('#addBtn').textContent = on ? 'Turn into a tab' : 'Save and open';
+    }
+    const auPlayer = $('#auPlayer');
+    const range = () => {
+      const len = audio && audio.duration;
+      const a = secs($('#auFrom').value), b = secs($('#auTo').value);
+      return { from: a == null ? 0 : a, to: b == null ? len : b, len };
+    };
+    const showRange = () => {
+      const { from, to, len } = range();
+      const el = $('#auLen');
+      if (!len) { el.textContent = ''; return; }
+      if (Number.isNaN(from) || Number.isNaN(to)) { el.textContent = 'Write times as minutes:seconds, like 1:05.'; return; }
+      const part = Math.max(0, Math.min(to, len) - from);
+      el.textContent = part > MAX_LISTEN
+        ? `That’s ${clock(part)}. Pick a part up to ${clock(MAX_LISTEN)} long, then do the next part separately.`
+        : `${clock(part)} of ${clock(len)} will be turned into a tab.`;
+    };
+    ['input', 'change'].forEach((ev) => { $('#auFrom').addEventListener(ev, showRange); $('#auTo').addEventListener(ev, showRange); });
+    view.querySelectorAll('[data-au-set]').forEach((b) => b.addEventListener('click', () => {
+      $('#' + b.dataset.auSet).value = clock(auPlayer.currentTime || 0);
+      showRange();
+    }));
+    auPlayer.addEventListener('loadedmetadata', () => {
+      if (!audio) return;
+      audio.duration = auPlayer.duration;
+      $('#auFrom').value = '0:00';
+      $('#auTo').value = clock(Math.min(auPlayer.duration, MAX_LISTEN));
+      showRange();
+    });
+    $('#auCancel').addEventListener('click', () => { cancelled = true; });
+    const pickAudio = (f) => {
+      if (f.size > MAX_AUDIO) { err.textContent = 'That recording is over 80 MB. Cut out the part you want first.'; return; }
+      if (audio) URL.revokeObjectURL(audio.url);
+      audio = { file: f, url: URL.createObjectURL(f), buffer: null, duration: 0 };
+      auPlayer.src = audio.url;
+      if (window.RBTranscribe) RBTranscribe.getModel().catch(() => {}); // start fetching the note finder now
+    };
+    if (!window.RBTranscribe) {
+      const s = document.createElement('script');
+      s.src = `js/transcribe.js?v=${(document.querySelector('script[src*="js/app.js"]').src.match(/v=(\d+)/) || [])[1] || ''}`;
+      document.head.appendChild(s);
+    }
+
     const pick = (f) => {
       if (!f) return;
       const ext = (f.name.split('.').pop() || '').toLowerCase();
-      if (!ACCEPT.includes(ext)) { err.textContent = 'That file type isn’t supported. Use Guitar Pro, MusicXML or Capella files.'; return; }
-      if (f.size > MAX_FILE) { err.textContent = 'That file is over 5 MB.'; return; }
+      const sound = AUDIO.includes(ext) || /^audio\//.test(f.type);
+      if (!sound && !ACCEPT.includes(ext)) { err.textContent = 'That file type isn’t supported. Use Guitar Pro, MusicXML or Capella files, or a recording.'; return; }
+      if (!sound && f.size > MAX_FILE) { err.textContent = 'That file is over 5 MB.'; return; }
       err.textContent = '';
+      if (sound) pickAudio(f);
       file = f;
+      showAudio();
       $('#fileName').textContent = f.name;
       $('#drop').classList.add('has-file');
       if (!$('#title').value) $('#title').value = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
@@ -508,6 +603,7 @@
       if (!title) { err.textContent = 'Give the song a title.'; $('#title').focus(); return; }
       if (!$('#rights').checked) { err.textContent = 'Tick the box to confirm you can use this file.'; return; }
       const btn = form.querySelector('[type=submit]');
+      if (isAudio()) { listen(btn, title); return; }
       btn.disabled = true;
       try {
         let item;
@@ -531,12 +627,60 @@
         btn.disabled = false;
       }
     });
+
+    // The recording is read and listened to in memory only; nothing of it goes to Store or the cloud.
+    async function listen(btn, title) {
+      const { from, to, len } = range();
+      if (Number.isNaN(from) || Number.isNaN(to)) { err.textContent = 'Write times as minutes:seconds, like 1:05.'; return; }
+      if (len && to - from > MAX_LISTEN + 0.5) { err.textContent = `Pick a part up to ${clock(MAX_LISTEN)} long.`; return; }
+      if (to - from < 1) { err.textContent = 'Pick at least a second of the recording.'; return; }
+      const bpm = Number($('#auBpm').value) || 0;
+      if (bpm && (bpm < 40 || bpm > 240)) { err.textContent = 'Use a tempo between 40 and 240, or leave it blank.'; return; }
+      btn.disabled = true;
+      cancelled = false;
+      auPlayer.pause();
+      const prog = $('#auProg');
+      prog.hidden = false;
+      const show = (label, p) => {
+        $('#auStatus').textContent = label + (p > 0 && p < 1 ? ` ${Math.round(p * 100)}%` : '…');
+        $('#auBar').style.width = `${Math.round(p * 100)}%`;
+      };
+      try {
+        show('Opening the recording', 0);
+        for (let i = 0; !window.RBTranscribe && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+        if (!window.RBTranscribe) throw new Error('The note finder couldn’t be loaded. Check your connection and try again.');
+        if (!audio.buffer) audio.buffer = await RBTranscribe.decode(audio.file);
+        if (cancelled) throw new Error('cancelled');
+        const sound = $('#auSound').value;
+        const res = await RBTranscribe.transcribe(audio.buffer, {
+          from, to: Math.min(to, audio.buffer.duration), bpm, beats: Number($('#auBeats').value) || 4,
+          tuning: $('#auTuning').value.split(',').map(Number),
+          sound, distorted: sound === 'distorted',
+          title, artist: $('#artist').value.trim(),
+        }, show, () => cancelled);
+        pendingAudio = { song: res.song, genre: $('#genre').value || '' };
+        toast(`Found ${res.notes} ${res.notes === 1 ? 'note' : 'notes'} at ${res.bpm} BPM. Check it over, then save.`);
+        location.hash = '#/create/from-audio';
+      } catch (ex) {
+        prog.hidden = true;
+        btn.disabled = false;
+        if (ex.message !== 'cancelled') err.textContent = ex.message || 'Couldn’t turn that recording into a tab.';
+      }
+    }
   }
 
   // ---------- the editor ----------
   async function create(id, seq) {
     let item = null, song = null, lost = [], score = null;
-    if (id) {
+    // A tab just made from a recording: kept as a draft at once, so a reload doesn't lose it.
+    const fromAudio = id === 'from-audio';
+    const heard = fromAudio ? pendingAudio : null;
+    pendingAudio = null;
+    if (heard) {
+      song = heard.song;
+      try { localStorage.setItem('rb.draft.from-audio', JSON.stringify({ song, at: Date.now() })); } catch (e) { /* storage full */ }
+    }
+    if (id && !fromAudio) {
       view.innerHTML = '<div class="page-loading"><span class="strings-loader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></div>';
       try { item = await Store.get(id); } catch (e) { item = null; }
       if (seq !== renderSeq) return;
@@ -564,10 +708,11 @@
       lost,
       mode,
       draftKey: `rb.draft.${id || 'new'}`,
+      ready: !!heard,
       updated: item && item.updated ? new Date(item.updated).getTime() : 0,
       signedIn: Store.signedIn(),
-      genre: item && item.genre ? item.genre : '',
-      genreOptions: GENRE_OPTS(item && item.genre ? item.genre : ''),
+      genre: item && item.genre ? item.genre : heard ? heard.genre : '',
+      genreOptions: GENRE_OPTS(item && item.genre ? item.genre : heard ? heard.genre : ''),
       toast,
       onPlayer: (p) => { player = p; },
       onSave: async ({ tex, title, artist, asCopy, genre }) => {

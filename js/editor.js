@@ -406,7 +406,9 @@
       this.onDocDown = (e) => { if (!e.target.closest('.ed-pop-wrap')) this.closePops(); };
       document.addEventListener('pointerdown', this.onDocDown);
       // A new tab starts by choosing what it's for.
-      if (this.mode === 'new' && !this.restored) setTimeout(() => this.openInstrument(true), 60);
+      // (A tab made from a recording already has one, and isn't saved yet.)
+      if (opts.ready) this.dirty = true;
+      else if (this.mode === 'new' && !this.restored) setTimeout(() => this.openInstrument(true), 60);
     }
 
     destroy() {

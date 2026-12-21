@@ -1,13 +1,13 @@
 // Offline copy of the site itself. Tabs live in IndexedDB or the account, not here.
 // Change CACHE after editing any file listed below so browsers fetch the new versions.
-const CACHE = 'riffbook-37';
+const CACHE = 'riffbook-38';
 // The big sound bank lives in its own cache, so a new release doesn't make everyone download it again.
 const SOUNDS = 'riffbook-sounds-1';
 const FILES = [
-  './', 'index.html', 'styles.css?v=37', 'manifest.webmanifest', 'icons/mark.svg',
+  './', 'index.html', 'styles.css?v=38', 'manifest.webmanifest', 'icons/mark.svg',
   'privacy.html', 'terms.html', 'copyright.html', 'credits.html', 'legal.js',
   'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2',
-  'js/config.js?v=37', 'js/cloud.js?v=37', 'js/store.js?v=37', 'js/songs.js?v=37', 'js/lessons.js?v=37', 'js/mode.js?v=37', 'js/texttab.js?v=37', 'js/cover.js?v=37', 'js/tone.js?v=37', 'js/player.js?v=37', 'js/editor.js?v=37', 'js/app.js?v=37',
+  'js/config.js?v=38', 'js/cloud.js?v=38', 'js/store.js?v=38', 'js/songs.js?v=38', 'js/lessons.js?v=38', 'js/mode.js?v=38', 'js/texttab.js?v=38', 'js/cover.js?v=38', 'js/tone.js?v=38', 'js/player.js?v=38', 'js/editor.js?v=38', 'js/transcribe.js?v=38', 'js/app.js?v=38',
   'vendor/alphatab/alphaTab.min.js', 'vendor/alphatab/font/Bravura.woff2', 'vendor/alphatab/font/Bravura.woff',
   'vendor/alphatab/soundfont/sonivox.sf2',
 ];
@@ -27,11 +27,13 @@ self.addEventListener('fetch', (e) => {
     if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
     return res;
   };
-  const fresh = e.request.mode === 'navigate' || /\.(html|js|css|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/');
+  // Big files that never change (sounds, the note finder) are kept in their own cache, across versions.
+  const heavy = /\/vendor\/(soundfont|tfjs|basic-pitch)\//.test(url.pathname);
+  const fresh = !heavy && (e.request.mode === 'navigate' || /\.(html|js|css|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/'));
   if (fresh) {
     // no-cache: ask the server every time instead of using the browser's 10-minute copy of the page.
     e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(store).catch(() => caches.match(e.request, { ignoreSearch: e.request.mode === 'navigate' }).then((hit) => hit || caches.match('index.html'))));
-  } else if (url.pathname.includes('/vendor/soundfont/')) {
+  } else if (heavy) {
     e.respondWith(caches.open(SOUNDS).then((c) => c.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
       if (res.ok && res.type === 'basic') c.put(e.request, res.clone());
       return res;

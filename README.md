@@ -63,7 +63,10 @@ After changing a file, bump its `?v=` in `index.html` and the `CACHE` name in `s
 | `supabase/schema.sql` | Tables, row-level security, storage bucket |
 | `vendor/alphatab/` | alphaTab 1.9.0 (MPL-2.0), its font and SoundFont, unmodified |
 | `vendor/soundfont/` | FluidR3 Mono GM sound bank (MIT, from MuseScore 3.6.2) with its licence; loaded after the small Sonivox bank so playback never waits |
+| `js/transcribe.js` | Recording to tab, on the device: runs Basic Pitch, then fits the notes to a beat grid, strings and frets |
+| `vendor/basic-pitch/` | Spotify's Basic Pitch model (Apache-2.0), loaded only when someone turns a recording into a tab |
+| `vendor/tfjs/` | TensorFlow.js 3.21.0 (Apache-2.0), loaded with the model |
 
 ## Not in this version
 
-Turning audio recordings into tabs. Doing it well (especially for distorted guitar) needs a server running source-separation and transcription models, so it's planned for a later version that works on files users upload.
+Separating the guitar from a full band mix. Recordings are turned into tabs on the device with Basic Pitch, which works best when the guitar is alone or stands out; with drums, bass and vocals in the mix it misses more notes.
