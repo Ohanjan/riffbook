@@ -671,11 +671,17 @@
     paintLayers(flip) {
       const s = this.song;
       const many = s.layers.length > 1;
-      this.el.layers.innerHTML = `<div class="sheet-tabs" role="tablist" aria-label="Layers">${s.layers.map((L, k) => {
+      this.el.layers.innerHTML = `<div class="ed-layers-head">
+        <span class="ed-label">Layers</span>
+        <span class="ed-layers-hint">${many ? `${s.layers.length} parts that play together. Click one to write on it.` : 'Parts that play together, like lead, rhythm and bass.'}</span>
+        <button class="sheet-add" data-act="addLayer" title="Another part that plays along: rhythm, lead, bass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Add layer</button>
+      </div>
+      <div class="ed-layers-row"><div class="sheet-tabs" role="tablist" aria-label="Layers">${s.layers.map((L, k) => {
         const on = k === s.active, x = layerAt(s, k);
         return `<div class="sheet-tab${on ? ' is-on' : ''}">
           <button class="sheet-tab-btn" role="tab" aria-selected="${on}" data-act="layer" data-k="${k}" title="${esc(INST[x.inst] || '')}, ${x.tuning.length} strings">
-            <span class="sheet-tab-n">${k + 1}</span><span class="sheet-tab-name">${esc(layerName(s, k))}</span>
+            <span class="sheet-tab-n">${k + 1}</span>
+            <span class="sheet-tab-text"><span class="sheet-tab-name">${esc(layerName(s, k))}</span><span class="sheet-tab-kind">${L.name ? `${esc(INST[x.inst] || 'Guitar')} · ` : ''}${x.tuning.length} strings${x.capo ? ` · capo ${x.capo}` : ''}</span></span>
           </button>
           ${on ? `<div class="ed-pop-wrap">
             <button class="sheet-tab-more" data-pop="layer" aria-expanded="false" aria-label="Layer settings">${ICON.down}</button>
@@ -688,8 +694,7 @@
             </div>
           </div>` : ''}
         </div>`;
-      }).join('')}</div>
-      <button class="sheet-add" data-act="addLayer" title="Another part that plays along: rhythm, lead, bass">+ Layer</button>`;
+      }).join('')}</div></div>`;
       this.el.sheet.classList.toggle('has-layers', many);
       this.el.sheet.dataset.behind = String(Math.min(3, s.layers.length - 1));
       if (flip) {

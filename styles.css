@@ -1273,3 +1273,36 @@ body::after {
   .ed-3d { height: 240px; }
   .has-neck3d .score-scroll { height: max(280px, calc(100dvh - 300px - 240px)); }
 }
+
+/* Layers in the tab maker: a labelled row of big tabs. */
+.ed-layers { display: block; margin-top: 26px; }
+.ed-layers-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; }
+.ed-layers-head .ed-label { margin-bottom: 0; }
+.ed-layers-hint { font-size: 13px; color: var(--ink-3); }
+.ed-layers-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.ed-layers .sheet-tab-btn { padding: 13px 18px 12px; gap: 12px; align-items: center; }
+.ed-layers .sheet-tab-n {
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  font-size: 13px; color: var(--ink-2); border: 1.5px solid var(--rule);
+}
+.ed-layers .sheet-tab.is-on .sheet-tab-n { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sheet-tab-text { display: grid; gap: 2px; }
+.ed-layers .sheet-tab-name { font-size: 16px; font-weight: 800; max-width: 22ch; }
+.ed-layers .sheet-tab-kind { display: block; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.ed-layers .sheet-tab-more { width: 36px; height: 36px; margin-right: 8px; }
+.ed-layers .sheet-add {
+  display: inline-flex; align-items: center; gap: 8px; margin-left: auto;
+  padding: 12px 18px; font-size: 15px; font-weight: 800; color: var(--accent-ink);
+  border: 2px dashed color-mix(in srgb, var(--accent) 60%, var(--rule)); background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.ed-layers .sheet-add svg { width: 20px; height: 20px; fill: currentColor; }
+.ed-layers .sheet-add:hover { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+@media (max-width: 640px) {
+  .ed-layers .sheet-tab-btn { padding: 11px 12px 10px; gap: 9px; }
+  .ed-layers .sheet-tab:not(.is-on) .sheet-tab-kind { display: none; }
+  .ed-layers .sheet-tab:not(.is-on) .sheet-tab-btn { padding: 11px 12px 10px; min-height: 52px; }
+  .ed-layers .sheet-tab-name { font-size: 15px; max-width: 13ch; }
+  .ed-layers .sheet-tab-n { width: 24px; height: 24px; }
+  .ed-layers-hint { flex: 1 1 100%; order: 3; }
+  .ed-layers .sheet-add { padding: 11px 14px; }
+}
