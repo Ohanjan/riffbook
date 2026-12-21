@@ -192,7 +192,16 @@
     });
     const durationSec = Math.max(1, songSeconds(api.score) / o.speed);
     const channels = plan.reduce((n, p) => n + (p.dbl || p.role === 'drums' || p.role === 'other' || (p.role === 'rhythm' && !driven) ? 2 : 1), 0) + (o.metronome ? 1 : 0);
-    const rate = [44100, 32000, 24000, 22050].find((r) => r * channels * durationSec * 4 <= BUDGET) || 22050;
+    const budget = window.RBStudio.budget || BUDGET;
+    const fits = (ch) => [44100, 32000, 24000, 22050].find((r) => r * ch * durationSec * 4 <= budget);
+    // Each layer is kept apart (instant mute) when that fits at 32 kHz or better. Otherwise the layers
+    // are mixed into one as they're made, and muting one renders the song again without it.
+    let rate = fits(channels);
+    const premixed = !(rate >= 32000);
+    if (premixed) rate = fits(2);
+    // Too long to keep in memory even as one mix: this song keeps the live sound.
+    if (!rate) { const e = new Error('Too big for Studio sound'); e.tooBig = true; throw e; }
+    const muted = new Set(premixed ? o.muted || [] : []);
     const steps = plan.reduce((n, p) => n + (p.dbl ? 2 : 1), 0) + (o.metronome ? 1 : 0);
     let done = 0;
     const tick = () => { done++; if (o.onProgress && alive()) o.onProgress(done / steps); };
@@ -205,8 +214,26 @@
     const busy = [];
     const queue = async (job) => { if (busy.length >= 2) await busy.shift(); const p = job(); busy.push(p.catch(() => {})); return p; };
     const parts = [];
+    let mixBuf = null;
+    // In a premixed song each finished layer is added to the mix and let go straight away.
+    const addToMix = (x) => {
+      const level = dB(Math.min(12, TARGET[x.role] - loudness(x.buffer)));
+      const len = x.buffer.length;
+      if (!mixBuf || mixBuf.length < len) {
+        const bigger = new AudioBuffer({ numberOfChannels: 2, length: Math.max(len, mixBuf ? mixBuf.length : 0), sampleRate: rate });
+        if (mixBuf) for (let c = 0; c < 2; c++) bigger.copyToChannel(mixBuf.getChannelData(c), c);
+        mixBuf = bigger;
+      }
+      for (let c = 0; c < 2; c++) {
+        const to = mixBuf.getChannelData(c), from = x.buffer.getChannelData(Math.min(c, x.buffer.numberOfChannels - 1));
+        for (let k = 0; k < len; k++) to[k] += from[k] * level;
+      }
+      return null;
+    };
+    const keep = (p) => parts.push(premixed ? p.then(addToMix) : p);
     for (let i = 0; i < tracks.length; i++) {
       const { role, dbl } = plan[i];
+      if (muted.has(i)) { tick(); if (dbl) tick(); continue; }
       const guitar = role === 'rhythm' || role === 'lead';
       const r1 = await raw(i, main, guitar || role === 'bass');
       if (!r1) return null;
@@ -222,33 +249,35 @@
           // The second take: a touch brighter, less low end and a little more gain, as another guitar would be.
           const t2 = { ...t, treble: Math.min(10, Number(t.treble) + 0.8), bass: Math.max(0, Number(t.bass) - 0.5), gain: Math.min(10, Number(t.gain) + 0.4) };
           const b = queue(() => RBTone.process(r2, t2, rate, 1).then((x) => { tick(); return x; }));
-          parts.push(Promise.all([a, b]).then(([x, y]) => ({ i, role, buffer: pairUp(x, y, rate) })));
+          keep(Promise.all([a, b]).then(([x, y]) => ({ i, role, buffer: pairUp(x, y, rate) })));
         } else {
           if (dbl) tick();
-          parts.push(a.then((x) => ({ i, role, buffer: x })));
+          keep(a.then((x) => ({ i, role, buffer: x })));
         }
       } else if (role === 'bass') {
-        parts.push(queue(() => bassAmp(r1, rate, driven)).then((x) => { tick(); return { i, role, buffer: x }; }));
+        keep(queue(() => bassAmp(r1, rate, driven)).then((x) => { tick(); return { i, role, buffer: x }; }));
       } else {
-        parts.push(queue(() => plain(r1, rate, role === 'drums')).then((x) => { tick(); return { i, role, buffer: x }; }));
+        keep(queue(() => plain(r1, rate, role === 'drums')).then((x) => { tick(); return { i, role, buffer: x }; }));
       }
     }
     const made = await Promise.all(parts);
     if (!alive()) return null;
-    const stems = made.map(({ i, role, buffer }) => ({ track: i, role, buffer, level: dB(Math.min(12, TARGET[role] - loudness(buffer))) }));
+    const stems = premixed
+      ? (mixBuf ? [{ track: -2, role: 'mix', buffer: mixBuf, level: 1 }] : [])
+      : made.map(({ i, role, buffer }) => ({ track: i, role, buffer, level: dB(Math.min(12, TARGET[role] - loudness(buffer))) }));
     if (o.metronome) {
       const click = await renderMetronome(api, o, rate, lengthHint, alive);
       if (!click) return null;
       stems.push(click);
       tick();
     }
-    return { stems, speed: o.speed, rate, reverb: tone ? Number(tone.reverb) : 2 };
+    return { stems, speed: o.speed, rate, premixed, muted: [...muted], reverb: tone ? Number(tone.reverb) : 2 };
   }
   async function renderMetronome(api, o, rate, lengthHint, alive) {
     const raw = await renderRaw(api, { only: -1, sf: await font(SF_MAIN), speed: o.speed, metronome: true, rate, lengthHint, alive });
     if (!raw) return null;
     const buf = await plain(raw, rate, false);
-    return { track: -1, role: 'metronome', buffer: buf, level: dB(-14 - loudness(buf)) };
+    return { track: -1, role: 'metronome', buffer: buf, level: dB(Math.min(12, -14 - loudness(buf))) };
   }
 
   // ---- playing it ----
@@ -293,7 +322,7 @@
       ceiling.connect(this.meter);
       this.bus = bus; this.wet = wet; this.master = master;
     }
-    get duration() { return this.mix ? Math.max(...this.mix.stems.map((s) => s.buffer.duration)) : 0; }
+    get duration() { return this.mix && this.mix.stems.length ? Math.max(...this.mix.stems.map((s) => s.buffer.duration)) : 0; }
     // Song time at the asked speed <-> seconds into the layers.
     toOuter(sec) { return (sec * this.speed) / this.rate; }
     toInner(sec) { return (sec * this.rate) / this.speed; }

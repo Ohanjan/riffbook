@@ -408,6 +408,7 @@
             speed,
             tone: window.RBTone ? RBTone.get() : null,
             metronome: !!this.metronome || !!(this.deck && this.deck.hasMetronome()),
+            muted: this.muted || [],
             alive,
             onProgress: (f) => { if (alive()) { this.studioProgress = f; this.paintStudio(); } },
           });
@@ -424,8 +425,8 @@
           else if (mix.speed !== this.speed / 100) this.prepareStudio(300);
         } catch (e) {
           if (this.studioJob === job) this.studioJob = null;
-          this.studioFailed = true;
-          console.warn('Studio sound could not be prepared:', e);
+          this.studioFailed = e && e.tooBig ? 'big' : true;
+          if (!(e && e.tooBig)) console.warn('Studio sound could not be prepared:', e);
           this.paintStudio();
         }
       }, this.studioMix ? 0 : 900);
@@ -505,7 +506,7 @@
       if (!box) return;
       let txt = '';
       if (this.studioWanted) {
-        if (this.studioFailed && !this.studioMix) txt = 'unavailable';
+        if (this.studioFailed && !this.studioMix) txt = this.studioFailed === 'big' ? 'song too long' : 'unavailable';
         else if (this.studioJob) txt = `${Math.round((this.studioProgress || 0) * 100)}%`;
         else if (this.studioMix && !this.studioLive && this.countIn) txt = 'off for count-in';
       }
@@ -845,6 +846,8 @@
           const on = !this.muted.includes(i);
           api.changeTrackMute([t], on);
           if (this.deck) this.deck.setMuted(i, on);
+          // A big song is kept as one mix: it's made again without the muted layer.
+          if (this.studioMix && this.studioMix.premixed) this.prepareStudio(300);
           this.muted = on ? [...this.muted, i] : this.muted.filter((x) => x !== i);
           b.setAttribute('aria-pressed', String(on));
           b.setAttribute('aria-label', `${on ? 'Unmute' : 'Mute'} ${t.name || `layer ${i + 1}`}`);
