@@ -981,11 +981,11 @@ body::after {
 .eb-tempo { color: var(--sheet-ink); opacity: 0.7; font-weight: 600; }
 .eb-body { display: flex; border-right: 1.5px solid var(--sheet-ink); }
 .eb[data-b="0"] .eb-body { border-left: 1.5px solid var(--sheet-ink); }
-.eb-tun { display: grid; grid-template-rows: repeat(var(--n), 20px); align-content: start; padding-top: 16px; width: 22px; font-size: 11px; font-weight: 700; color: var(--sheet-ink); opacity: 0.65; }
+.eb-tun { display: grid; grid-template-rows: repeat(var(--n), 20px); align-content: start; padding-top: calc(16px + var(--ann, 0px)); width: 22px; font-size: 11px; font-weight: 700; color: var(--sheet-ink); opacity: 0.65; }
 .eb-tun span { display: grid; place-items: center; background: var(--sheet); }
 .eb.is-over .eb-body { border-right-color: var(--sheet-accent); box-shadow: inset -3px 0 0 var(--sheet-accent); }
 .eb.is-curbar .eb-n { text-decoration: underline; text-underline-offset: 3px; }
-.ebt { flex: none; display: grid; grid-template-rows: 16px repeat(var(--n), 20px) 24px; position: relative; }
+.ebt { flex: none; display: grid; grid-template-rows: var(--ann, 0px) 16px repeat(var(--n), 20px) 24px; position: relative; }
 .ebt { transition: background-color 0.12s; }
 .ebt.is-curcol { background: color-mix(in srgb, var(--sheet-accent) 9%, transparent); }
 /* Selection: a tinted band across the chosen beats; selected bars get a marked number. */
@@ -1040,7 +1040,7 @@ body::after {
 .est.dot { background: radial-gradient(circle, var(--sheet-ink) 1.7px, transparent 2.2px) no-repeat calc(50% + 7px) 13px / 6px 6px; }
 .est i { position: absolute; left: 0; right: 0; bottom: -4px; text-align: center; font-size: 9px; font-style: italic; font-weight: 700; }
 .eb-gap {
-  flex: none; border: 0; padding: 0; margin: 16px 0 24px; cursor: pointer; height: calc(var(--n) * 20px);
+  flex: none; border: 0; padding: 0; margin: calc(16px + var(--ann, 0px)) 0 24px; cursor: pointer; height: calc(var(--n) * 20px);
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--sheet-accent) 30%, transparent) 0 1.5px, transparent 1.5px 6px);
   transition: background-color 0.2s; display: grid; grid-template-rows: repeat(var(--n), 20px);
 }
@@ -1306,3 +1306,74 @@ body::after {
   .ed-layers-hint { flex: 1 1 100%; order: 3; }
   .ed-layers .sheet-add { padding: 11px 14px; }
 }
+
+/* ---- Effects panel: Note and Beat tabs, one row per choice ---- */
+.ed-fx { width: min(600px, calc(100vw - 32px)); padding: 0; }
+.ed-fx-head { display: flex; align-items: center; gap: 12px; padding: 0 14px; border-bottom: 1px solid var(--rule); }
+.ed-fx-tabs { display: flex; }
+.ed-fx-tabs button {
+  border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 14px; font-weight: 800; padding: 12px 12px 10px;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer;
+}
+.ed-fx-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.ed-fx-where { margin-left: auto; font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-fx-pane { display: grid; gap: 10px; padding: 14px; max-height: min(62vh, 540px); overflow: auto; }
+.ed-fx-pane[hidden], .ed-fx-row[hidden] { display: none; }
+.ed-fx-toggles { padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.ed-fx-row { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 10px; }
+.ed-fx-k { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-2); }
+.ed-fx-row input, .ed-fx-row select {
+  font: inherit; font-size: 14px; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 6px 2px; border-radius: 0; max-width: 260px;
+}
+.ed-fx-row select option { background: var(--paper); color: var(--ink); }
+.ed-fx-row input:focus, .ed-fx-row select:focus { outline: none; border-bottom-color: var(--accent); }
+.ed-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ed-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 1px solid var(--rule); background: transparent;
+  color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+}
+.ed-chip:hover { border-color: var(--ink-3); }
+.ed-chip[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.ed-chip:focus-visible, .ed-fx-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ed-chip kbd, .ed-fx-k kbd { font: inherit; font-size: 10px; font-weight: 700; color: var(--ink-3); border: 1px solid var(--rule); padding: 0 5px; text-transform: none; letter-spacing: 0; }
+.ed-chip[aria-pressed="true"] kbd { color: inherit; border-color: currentColor; }
+@media (max-width: 640px) {
+  .ed-fx { width: auto; }
+  .ed-fx-row { grid-template-columns: 1fr; gap: 6px; }
+  .ed-fx-pane { max-height: 58vh; }
+  .ed-fx-row input, .ed-fx-row select { max-width: none; }
+}
+
+/* ---- Bar menu: repeats; layer menu: volume and pan ---- */
+.ed-repeat { gap: 8px; }
+.ed-inline { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.ed-field .ed-inline input { width: 56px; text-align: center; }
+.ed-mix input[type="range"] { border: 0; padding: 0; width: 100%; accent-color: var(--accent); }
+.ed-mix em { font-style: normal; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink-3); margin-left: 6px; }
+
+/* ---- Grid: chord names and text above, more marks, grace notes, repeats, endings ---- */
+.ed-sheet.has-ann { --ann: 15px; }
+.ebt-ann { font-size: 10px; white-space: nowrap; align-self: end; padding-left: 3px; position: relative; z-index: 1; pointer-events: none; color: var(--sheet-ink); }
+.ebt-ann b { font-weight: 800; }
+.ebt-ann i { opacity: 0.75; }
+.ebt-fx { white-space: nowrap; position: relative; z-index: 1; }
+.ebt-fx em { font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: 700; font-size: 11px; letter-spacing: 0; margin-right: 3px; }
+.ebt.is-grace .ec b { font-size: 10px; }
+.ebt.is-grace .est { opacity: 0.6; }
+.eb-volta { font-weight: 700; padding: 0 8px 0 4px; border-left: 1.5px solid var(--sheet-ink); border-top: 1.5px solid var(--sheet-ink); }
+.eb-rep { font-weight: 800; }
+.eb-body { position: relative; }
+.eb.is-ro .eb-body { border-left: 4px double var(--sheet-ink); }
+.eb.is-rc .eb-body { border-right: 4px double var(--sheet-ink); }
+.eb.is-ro .eb-body::before, .eb.is-rc .eb-body::after {
+  content: ''; position: absolute; top: calc(16px + var(--ann, 0px) + var(--n) * 10px - 9px); width: 4px; height: 4px; border-radius: 50%;
+  background: var(--sheet-ink); box-shadow: 0 14px 0 var(--sheet-ink); pointer-events: none; z-index: 2;
+}
+.eb.is-ro .eb-body::before { left: 3px; }
+.eb.is-rc .eb-body::after { right: 3px; }
+/* In the first bar the repeat sign comes after the string names. */
+.eb[data-b="0"].is-ro .eb-body { border-left: 1.5px solid var(--sheet-ink); }
+.eb[data-b="0"].is-ro .eb-tun { border-right: 4px double var(--sheet-ink); width: 27px; }
+.eb[data-b="0"].is-ro .eb-body::before { left: 31px; }
+/* While one of its menus is open, the toolbar sits above the playback bar, so no menu is cut off by it. */
+.ed-toolbar:has(.ed-pop:not([hidden])) { z-index: 20; }

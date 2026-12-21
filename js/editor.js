@@ -77,6 +77,25 @@
     { k: 'l', p: 't', label: 'Tie', title: 'Hold the note from the beat before (L)' },
   ];
   const BEAT_FX = ['pm', 'lr'];
+  // Effects that are one choice out of several. get/set work on a note (or a beat) of the model.
+  const DYN = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'];
+  const HARM = { a: 'ah', p: 'ph', t: 'th', s: 'sh' };
+  const del = (o, ...ks) => ks.forEach((k) => delete o[k]);
+  const NOTE_ROWS = {
+    bend: { num: true, get: (n) => n.b || 0, set: (n, v) => { if (v) n.b = v; else del(n, 'b', 'bk'); } },
+    shape: { get: (n) => n.bk || '', set: (n, v) => { if (!n.b) return; if (v) n.bk = v; else del(n, 'bk'); } },
+    slide: {
+      get: (n) => (n.sl ? 'sl' : n.ss ? 'ss' : n.so ? `o${n.so}` : ''),
+      set: (n, v) => { del(n, 'sl', 'ss', 'so'); if (v === 'sl') n.sl = 1; else if (v === 'ss') n.ss = 1; else if (v) n.so = v.slice(1); },
+    },
+    slideIn: { get: (n) => n.si || '', set: (n, v) => { if (v) n.si = v; else del(n, 'si'); } },
+    harm: { get: (n) => (n.nh ? 'n' : n.hm || ''), set: (n, v) => { del(n, 'nh', 'hm'); if (v === 'n') n.nh = 1; else if (v) n.hm = v; } },
+    vib: { num: true, get: (n) => n.v || 0, set: (n, v) => { if (v) n.v = v; else del(n, 'v'); } },
+    acc: { num: true, get: (n) => n.ac || 0, set: (n, v) => { if (v) n.ac = v; else del(n, 'ac'); } },
+  };
+  const BEAT_ROWS = { tp: { num: true }, pk: {}, sm: {}, tq: {}, gr: {} };
+  // Turning one of these on turns off the ones it can't be played with.
+  const EXCL = { sl: ['ss', 'so'], nh: ['hm'] };
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const texStr = (s) => String(s).replace(/[\r\n]+/g, ' ').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -86,7 +105,7 @@
 
   // ---------- rhythm maths ----------
   const tupRatio = (n) => { if (!n || n < 2) return 1; let p = 1; while (p * 2 < n) p *= 2; return p / n; };
-  const beatTicks = (bt) => (WHOLE / bt.d) * (bt.dots === 2 ? 1.75 : bt.dots ? 1.5 : 1) * tupRatio(bt.tu);
+  const beatTicks = (bt) => (bt.gr ? 0 : 1) * (WHOLE / bt.d) * (bt.dots === 2 ? 1.75 : bt.dots ? 1.5 : 1) * tupRatio(bt.tu);
   const sameTs = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
   function tsAt(song, i) {
     for (let k = Math.min(i, song.bars.length - 1); k >= 0; k--) if (song.bars[k].ts) return song.bars[k].ts;
@@ -138,7 +157,7 @@
   // A layer's settings, whichever one is being edited.
   function layerAt(song, k) {
     const L = song.layers[k];
-    return k === song.active ? { id: L.id, name: L.name, inst: song.inst, tuning: song.tuning, capo: song.capo || 0 } : { ...L, capo: L.capo || 0 };
+    return k === song.active ? { id: L.id, name: L.name, inst: song.inst, tuning: song.tuning, capo: song.capo || 0, vol: L.vol, pan: L.pan } : { ...L, capo: L.capo || 0 };
   }
   function layerName(song, k) {
     const L = layerAt(song, k);
@@ -188,22 +207,36 @@
     const fret = n.x ? 'x' : n.t ? '-' : n.f;
     const fx = [];
     if (n.h) fx.push('h');
-    if (n.sl) fx.push('sl');
-    if (n.b) fx.push(`b (0 ${n.b})`);
-    if (n.v) fx.push('v');
+    if (n.sl) fx.push('sl'); else if (n.ss) fx.push('ss'); else if (n.so) fx.push(n.so === 'u' ? 'sou' : 'sod');
+    if (n.si) fx.push(n.si === 'a' ? 'sia' : 'sib');
+    if (n.b) { const a = n.b; fx.push(`b (${n.bk === 'r' ? `0 ${a} 0` : n.bk === 'p' ? `${a} ${a}` : n.bk === 'pr' ? `${a} 0` : `0 ${a}`})`); }
+    if (n.v) fx.push(n.v === 2 ? 'vw' : 'v');
     if (n.pm) fx.push('pm');
     if (n.lr) fx.push('lr');
-    if (n.nh) fx.push('nh');
+    if (n.nh) fx.push('nh'); else if (HARM[n.hm]) fx.push(HARM[n.hm]);
     if (n.g) fx.push('g');
+    if (n.ac) fx.push(n.ac === 2 ? 'hac' : 'ac');
+    if (n.st) fx.push('st');
+    if (n.lht) fx.push('lht');
+    if (n.tr >= 0 && n.tr !== '') fx.push(`tr ${n.tr} 16`);
     return `${fret}.${row + 1}${fx.length ? `{${fx.join(' ')}}` : ''}`;
   }
   function beatTex(bt) {
     const rows = Object.keys(bt.notes).map(Number).sort((a, b) => a - b);
     let s = !rows.length ? 'r' : rows.length === 1 ? noteTex(bt.notes[rows[0]], rows[0]) : `(${rows.map((r) => noteTex(bt.notes[r], r)).join(' ')})`;
-    s += `.${bt.d}`;
+    s += `.${bt.gr ? 8 : bt.d}`;
     const fx = [];
     if (bt.dots === 2) fx.push('dd'); else if (bt.dots) fx.push('d');
     if (bt.tu) fx.push(`tu ${bt.tu}`);
+    if (bt.gr) fx.push(bt.gr === 'o' ? 'gr ob' : 'gr');
+    if ([8, 16, 32].includes(bt.tp)) fx.push(`tp ${bt.tp}`);
+    if (['tt', 's', 'p'].includes(bt.tq)) fx.push(bt.tq);
+    if (bt.fi) fx.push('f');
+    if (bt.sm) fx.push(bt.sm === 'u' ? 'bu' : 'bd');
+    if (bt.pk) fx.push(bt.pk === 'u' ? 'su' : 'sd');
+    if (DYN.includes(bt.dy)) fx.push(`dy ${bt.dy}`);
+    if (bt.ch) fx.push(`ch "${texStr(bt.ch)}"`);
+    if (bt.tx) fx.push(`txt "${texStr(bt.tx)}"`);
     if (fx.length) s += `{${fx.join(' ')}}`;
     return s;
   }
@@ -215,7 +248,11 @@
     // One track per layer. The bars' time signatures, tempo changes and sections are written in the first.
     const tracks = song.layers.map((x, k) => {
       const L = layerAt(song, k);
-      const top = [`\\track ("${texStr(layerName(song, k))}") { instrument ${soundOf({ inst: L.inst, tone: song.tone })} }`, `\\tuning (${L.tuning.map(noteName).join(' ')})`];
+      // Volume and pan are written only when they differ from the defaults (15 and the middle, 8).
+      const mix = [];
+      if (L.vol >= 0 && L.vol <= 16 && L.vol !== 15) mix.push(`volume ${L.vol}`);
+      if (L.pan >= 0 && L.pan <= 16 && L.pan !== 8) mix.push(`balance ${L.pan}`);
+      const top = [`\\track ("${texStr(layerName(song, k))}") { ${[...mix, `instrument ${soundOf({ inst: L.inst, tone: song.tone })}`].join(' ')} }`, `\\tuning (${L.tuning.map(noteName).join(' ')})`];
       if (L.capo) top.push(`\\capo ${L.capo}`);
       const bars = song.bars.map((bar, i) => {
         const meta = [];
@@ -224,6 +261,9 @@
           if (i === 0 || !sameTs(ts, tsAt(song, i - 1))) meta.push(`\\ts (${ts[0]} ${ts[1]})`);
           if (i > 0 && bar.tempo) meta.push(`\\tempo ${bar.tempo}`);
           if (bar.section) meta.push(`\\section "${texStr(bar.section)}"`);
+          if (bar.ro) meta.push('\\ro');
+          if (bar.rc > 1) meta.push(`\\rc ${Math.min(32, bar.rc)}`);
+          if (bar.ae && bar.ae.length) meta.push(`\\ae (${bar.ae.join(' ')})`);
         }
         return [...meta, ...beatsAt(song, i, k).map(beatTex)].join(' ');
       });
@@ -259,15 +299,19 @@
         tempo: i > 0 && autos.length ? Math.round(autos[0].value) : null,
         section: mb.section ? (mb.section.text || mb.section.marker || '') : '',
         full: ts,
+        ro: !!mb.isRepeatStart,
+        rc: mb.repeatCount > 1 ? mb.repeatCount : 0,
+        // Endings are a set of bits: 1 is the first ending, 2 the second, 4 the third…
+        ae: [1, 2, 3, 4, 5, 6, 7, 8].filter((k) => mb.alternateEndings & (1 << (k - 1))),
       });
       lastTs = ts;
-      if (mb.isRepeatStart || mb.repeatCount > 0 || mb.alternateEndings) lost.add('repeat signs');
     });
     const layers = parts.map((track) => {
       const st = track.staves.find((x) => tun(x).length);
       const tuning = tun(st).slice();
       const n = tuning.length;
       const prog = track.playbackInfo ? track.playbackInfo.program : 25;
+      let dyn = 5; // dynamics last until they change; a part starts at f
       const bars = meta.map((m, i) => {
         const bar = st.bars[i];
         const beats = [];
@@ -275,11 +319,21 @@
           if (bar.voices.slice(1).some((v) => v.beats.some((bt) => !bt.isEmpty && bt.notes.length))) lost.add('second voices');
           for (const bt of bar.voices[0].beats) {
             if (bt.isEmpty) continue;
-            if (bt.graceType) { lost.add('grace notes'); continue; }
+            if (bt.graceType === 3) { lost.add('bend grace notes'); continue; }
             let d = bt.duration;
             if (d < 1) d = 1;
             if (d > 32) { d = 32; lost.add('notes shorter than a thirty-second'); }
             const beat = { d, dots: Math.min(bt.dots || 0, 2), tu: bt.tupletNumerator > 1 && bt.tupletNumerator !== bt.tupletDenominator ? bt.tupletNumerator : 0, notes: {} };
+            if (bt.graceType === 2) beat.gr = 'b'; else if (bt.graceType === 1) beat.gr = 'o';
+            if ([8, 16, 32].includes(bt.tremoloSpeed)) beat.tp = bt.tremoloSpeed;
+            if (bt.tap) beat.tq = 'tt'; else if (bt.slap) beat.tq = 's'; else if (bt.pop) beat.tq = 'p';
+            if (bt.fadeIn) beat.fi = 1;
+            if (bt.brushType === 1) beat.sm = 'u'; else if (bt.brushType === 2) beat.sm = 'd'; else if (bt.brushType) lost.add('arpeggios');
+            if (bt.pickStroke === 1) beat.pk = 'u'; else if (bt.pickStroke === 2) beat.pk = 'd';
+            if (bt.dynamics !== dyn && DYN[bt.dynamics]) beat.dy = DYN[bt.dynamics];
+            if (DYN[bt.dynamics]) dyn = bt.dynamics;
+            try { if (bt.chord && bt.chord.name) beat.ch = bt.chord.name; } catch (e) { /* no chord */ }
+            if (bt.text) beat.tx = bt.text;
             for (const note of bt.notes) {
               const row = n - note.string;
               if (row < 0 || row >= n) continue;
@@ -287,13 +341,25 @@
               if (note.isDead) o.x = 1;
               if (note.isTieDestination) o.t = 1;
               if (note.isHammerPullOrigin) o.h = 1;
-              if (note.slideOutType) o.sl = 1;
-              if (note.hasBend && note.bendPoints && note.bendPoints.length) o.b = Math.max(1, Math.min(8, Math.max(...note.bendPoints.map((p) => p.value))));
-              if (note.vibrato || bt.vibrato) o.v = 1;
+              const so = note.slideOutType;
+              if (so === 2) o.sl = 1; else if (so === 1) o.ss = 1; else if (so === 3) o.so = 'u'; else if (so === 4) o.so = 'd'; else if (so) lost.add('pick slides');
+              if (note.slideInType === 1) o.si = 'b'; else if (note.slideInType === 2) o.si = 'a';
+              if (note.hasBend && note.bendPoints && note.bendPoints.length) {
+                o.b = Math.max(1, Math.min(8, Math.max(...note.bendPoints.map((p) => p.value))));
+                const bk = { 4: 'r', 6: 'p', 8: 'pr' }[note.bendType];
+                if (bk) o.bk = bk;
+              }
+              const vib = note.vibrato || bt.vibrato;
+              if (vib) o.v = vib === 2 ? 2 : 1;
               if (note.isPalmMute) o.pm = 1;
               if (note.isLetRing) o.lr = 1;
-              if (note.harmonicType === 1) o.nh = 1; else if (note.harmonicType) lost.add('artificial harmonics');
+              const hm = { 2: 'a', 3: 'p', 4: 't', 5: 's' }[note.harmonicType];
+              if (note.harmonicType === 1) o.nh = 1; else if (hm) o.hm = hm; else if (note.harmonicType) lost.add('feedback harmonics');
               if (note.isGhost) o.g = 1;
+              if (note.accentuated) o.ac = note.accentuated === 2 ? 2 : 1;
+              if (note.isStaccato) o.st = 1;
+              if (note.isLeftHandTapped) o.lht = 1;
+              if (note.trillValue >= 0 && note.trillFret >= 0) o.tr = note.trillFret;
               beat.notes[row] = o;
             }
             beats.push(beat);
@@ -303,7 +369,8 @@
       });
       // A name that only says the instrument (as older tabs were saved) follows the instrument instead.
       const name = Object.values(INST).includes(track.name) || /^(Electric guitar|Acoustic guitar|Bass|Guitar) \d+$/.test(track.name || '') ? '' : track.name || '';
-      return { name, inst: instOf(prog, tuning), tuning, capo: st.capo || 0, bars };
+      const pi = track.playbackInfo || {};
+      return { name, inst: instOf(prog, tuning), tuning, capo: st.capo || 0, bars, vol: pi.volume >= 0 ? pi.volume : 15, pan: pi.balance >= 0 ? pi.balance : 8 };
     });
     const first = layers[0];
     const song = {
@@ -311,10 +378,18 @@
       inst: first.inst, tone, tuning: first.tuning, capo: first.capo,
       bars: meta.map((m, i) => {
         const bar = { ts: m.ts, tempo: m.tempo, section: m.section, beats: first.bars[i] };
+        if (m.ro) bar.ro = 1;
+        if (m.rc) bar.rc = m.rc;
+        if (m.ae.length) bar.ae = m.ae;
         if (layers.length > 1) bar.other = Object.fromEntries(layers.slice(1).map((L, k) => [`l${k + 1}`, L.bars[i]]));
         return bar;
       }),
-      layers: layers.map((L, k) => (k === 0 ? { id: 'l0', name: L.name } : { id: `l${k}`, name: L.name, inst: L.inst, tuning: L.tuning, capo: L.capo })),
+      layers: layers.map((L, k) => {
+        const x = k === 0 ? { id: 'l0', name: L.name } : { id: `l${k}`, name: L.name, inst: L.inst, tuning: L.tuning, capo: L.capo };
+        if (L.vol !== 15) x.vol = L.vol;
+        if (L.pan !== 8) x.pan = L.pan;
+        return x;
+      }),
       active: 0,
     };
     if (!song.bars.length) { const b = blank(); song.bars = b.bars; }
@@ -407,6 +482,53 @@
     };
   })();
 
+  // ---------- the effects panel ----------
+  // Two tabs: what a single note does (bends, slides, harmonics…) and what the whole beat does (picking,
+  // strumming, dynamics, chord names). Each row is one choice; the toggles at the top are on or off.
+  const kbd = (k) => (k ? `<kbd>${k}</kbd>` : '');
+  const fxChip = (act, v, label, k) => `<button class="ed-chip" data-act="${act}" data-v="${v}" aria-pressed="false">${label}${kbd(k)}</button>`;
+  const fxRow = (title, row, act, opts, k, hidden) => `<div class="ed-fx-row" data-row-of="${row}"${hidden ? ' hidden' : ''}>
+      <span class="ed-fx-k">${title}${kbd(k)}</span>
+      <div class="ed-chips">${opts.map(([x, l]) => `<button class="ed-chip" data-act="${act}" data-row="${row}" data-x="${x}" aria-pressed="false">${l}</button>`).join('')}</div>
+    </div>`;
+  function fxPanel() {
+    return `<div class="ed-fx-head">
+        <div class="ed-fx-tabs" role="tablist" aria-label="Effects for">
+          <button role="tab" data-act="fxTab" data-v="note" aria-selected="true">Note</button>
+          <button role="tab" data-act="fxTab" data-v="beat" aria-selected="false">Beat</button>
+        </div>
+        <span class="ed-fx-where" data-el="fxWhere"></span>
+      </div>
+      <div class="ed-fx-pane" data-fxpane="note">
+        <div class="ed-chips ed-fx-toggles">
+          ${fxChip('fx', 'h', 'Hammer / pull', 'H')}${fxChip('fx', 'x', 'Dead note', 'X')}${fxChip('fx', 'g', 'Ghost', 'G')}${fxChip('fx', 't', 'Tie', 'L')}
+          ${fxChip('fx', 'st', 'Staccato')}${fxChip('fx', 'lht', 'Left-hand tap')}${fxChip('fx', 'tr', 'Trill')}
+        </div>
+        <label class="ed-fx-row" data-el="trillRow" hidden><span class="ed-fx-k">Trill with fret</span><input type="number" min="0" max="${MAX_FRET}" data-fx-in="tr" inputmode="numeric"></label>
+        ${fxRow('Bend', 'bend', 'nrow', [['', 'Off'], ['1', '¼'], ['2', '½'], ['4', 'Full'], ['6', '1½'], ['8', '2']], 'B')}
+        ${fxRow('Bend shape', 'shape', 'nrow', [['', 'Up'], ['r', 'Up and back'], ['p', 'Pre-bend'], ['pr', 'Pre-bend and back']], '', true)}
+        ${fxRow('Slide', 'slide', 'nrow', [['', 'Off'], ['sl', 'Legato'], ['ss', 'Shift'], ['od', 'Out down'], ['ou', 'Out up']], 'S')}
+        ${fxRow('Slide in', 'slideIn', 'nrow', [['', 'Off'], ['b', 'From below'], ['a', 'From above']])}
+        ${fxRow('Harmonic', 'harm', 'nrow', [['', 'Off'], ['n', 'Natural'], ['a', 'Artificial'], ['p', 'Pinch'], ['t', 'Tapped'], ['s', 'Semi']], 'N')}
+        ${fxRow('Vibrato', 'vib', 'nrow', [['', 'Off'], ['1', 'Normal'], ['2', 'Wide']], 'V')}
+        ${fxRow('Accent', 'acc', 'nrow', [['', 'Off'], ['1', 'Accent'], ['2', 'Heavy']])}
+      </div>
+      <div class="ed-fx-pane" data-fxpane="beat" hidden>
+        <div class="ed-chips ed-fx-toggles">${fxChip('fx', 'pm', 'Palm mute', 'M')}${fxChip('fx', 'lr', 'Let ring', 'E')}${fxChip('bfx', 'fi', 'Fade in')}</div>
+        ${fxRow('Tremolo picking', 'tp', 'brow', [['', 'Off'], ['8', 'Eighths'], ['16', 'Sixteenths'], ['32', 'Thirty-seconds']])}
+        ${fxRow('Pick', 'pk', 'brow', [['', 'Off'], ['d', 'Down'], ['u', 'Up']])}
+        ${fxRow('Strum', 'sm', 'brow', [['', 'Off'], ['d', 'Down'], ['u', 'Up']])}
+        ${fxRow('Technique', 'tq', 'brow', [['', 'Off'], ['tt', 'Tap'], ['s', 'Slap'], ['p', 'Pop']])}
+        ${fxRow('Grace note', 'gr', 'brow', [['', 'Off'], ['b', 'Before the beat'], ['o', 'On the beat']])}
+        <label class="ed-fx-row"><span class="ed-fx-k">Dynamics</span><select data-fx-in="dy"><option value="">Same as before</option>${DYN.map((d) => `<option>${d}</option>`).join('')}</select></label>
+        <label class="ed-fx-row"><span class="ed-fx-k">Chord name</span><input data-fx-in="ch" maxlength="16" placeholder="Am, G/B…" autocomplete="off"></label>
+        <label class="ed-fx-row"><span class="ed-fx-k">Text</span><input data-fx-in="tx" maxlength="40" placeholder="let ring, rit.…" autocomplete="off"></label>
+      </div>`;
+  }
+  const hasFx = (n, p) => (p === 'tr' ? n.tr >= 0 : !!n[p]);
+  const NOTE_KEYS = ['h', 'sl', 'ss', 'so', 'si', 'b', 'v', 'pm', 'lr', 'x', 'nh', 'hm', 'g', 't', 'ac', 'st', 'lht', 'tr'];
+  const BEAT_KEYS = ['tp', 'pk', 'sm', 'tq', 'gr', 'fi', 'dy', 'ch', 'tx'];
+
   // ---------- grid text for one note ----------
   function cellText(n, prevFret) {
     if (n.x) return 'x';
@@ -414,13 +536,19 @@
     let s = String(n.f);
     if (n.nh) s = `<${s}>`;
     if (n.g) s = `(${s})`;
-    if (n.b) s += `b${n.f + Math.round(n.b / 2)}`;
-    if (n.sl) s += '/';
+    if (n.si) s = (n.si === 'a' ? '\\' : '/') + s;
+    if (n.b) {
+      const to = n.b % 2 ? '¼' : n.f + n.b / 2;
+      s += `${n.bk === 'p' || n.bk === 'pr' ? 'pb' : 'b'}${to}${n.bk === 'r' || n.bk === 'pr' ? 'r' : ''}`;
+    }
+    if (n.sl || n.ss) s += '/';
+    else if (n.so) s += n.so === 'u' ? '/' : '\\';
     if (n.h) s += 'h';
-    if (n.v) s += '~';
+    if (n.v) s += n.v === 2 ? '~~' : '~';
+    if (n.tr >= 0) s += 'tr';
     return s;
   }
-  const beatWidth = (bt) => Math.round(Math.max(30, 30 + 20 * Math.log2(beatTicks(bt) / 240)));
+  const beatWidth = (bt) => (bt.gr ? 26 : Math.round(Math.max(30, 30 + 20 * Math.log2(beatTicks(bt) / 240))));
 
   // Beams: eighths and shorter are joined within each beat (each dotted quarter in 3/8, 6/8, 9/8, 12/8),
   // broken by rests. Every column draws its own half of a beam, out to the side its neighbour is on.
@@ -580,9 +708,7 @@
             </div>
             <div class="ed-pop-wrap">
               <button class="ed-tool ed-menu-btn" data-pop="fx" aria-expanded="false">Effects<span class="ed-count" data-el="fxCount"></span> ${ICON.down}</button>
-              <div class="ed-pop ed-pop-list" data-popid="fx" hidden>
-                ${FX.map((f) => `<button class="ed-item" data-act="fx" data-v="${f.p}" aria-pressed="false"><span data-label>${esc(f.label)}</span><kbd>${f.k.toUpperCase()}</kbd></button>`).join('')}
-              </div>
+              <div class="ed-pop ed-fx" data-popid="fx" hidden>${fxPanel()}</div>
             </div>
             <div class="ed-pop-wrap">
               <button class="ed-tool ed-menu-btn" data-pop="bar" aria-expanded="false"><span data-el="barName">Bar 1</span> ${ICON.down}</button>
@@ -590,6 +716,11 @@
                 <label class="ed-field"><span>Time signature</span><span class="ed-ts-in"><input type="number" data-el="tsNum" min="1" max="32" inputmode="numeric" aria-label="Beats in the bar"><span class="ed-slash">/</span><select data-el="tsDen" aria-label="Beat length">${[2, 4, 8, 16].map((d) => `<option>${d}</option>`).join('')}</select></span></label>
                 <label class="ed-field"><span>Section name</span><input data-el="section" maxlength="40" placeholder="Verse, chorus…" autocomplete="off"></label>
                 <label class="ed-field" data-el="barTempoField"><span>Tempo from here</span><input type="number" data-el="barTempo" min="20" max="400" placeholder="Same as before" inputmode="numeric"></label>
+                <div class="ed-field ed-repeat"><span>Repeat</span>
+                  <label class="check check-small"><input type="checkbox" data-el="ro"><span>Repeat starts here</span></label>
+                  <label class="ed-inline"><span>Ends here, play it</span><input type="number" data-el="rc" min="2" max="32" placeholder="–" inputmode="numeric" aria-label="Times to play the repeat"><span>times</span></label>
+                </div>
+                <label class="ed-field"><span>Ending</span><input data-el="ae" maxlength="20" placeholder="1 for the first time, 2 for the second…" autocomplete="off"></label>
                 <div class="ed-pop-btns">
                   <button class="ed-item" data-act="addBar">Add a bar after <kbd>Ctrl Enter</kbd></button>
                   <button class="ed-item" data-act="dupBar">Duplicate <kbd>Ctrl D</kbd></button>
@@ -687,6 +818,8 @@
             <button class="sheet-tab-more" data-pop="layer" aria-expanded="false" aria-label="Layer settings">${ICON.down}</button>
             <div class="ed-pop ed-pop-form" data-popid="layer" hidden>
               <label class="ed-field"><span>Layer name</span><input data-layer-name maxlength="40" value="${esc(L.name || '')}" placeholder="${esc(layerName({ ...s, layers: s.layers.map((y, j) => (j === k ? { ...y, name: '' } : y)) }, k))}" autocomplete="off"></label>
+              <label class="ed-field ed-mix"><span>Volume</span><input type="range" min="0" max="16" step="1" value="${L.vol >= 0 ? L.vol : 15}" data-layer-mix="vol"></label>
+              <label class="ed-field ed-mix"><span>Pan <em>left · right</em></span><input type="range" min="0" max="16" step="1" value="${L.pan >= 0 ? L.pan : 8}" data-layer-mix="pan"></label>
               <div class="ed-pop-btns">
                 <button class="ed-item" data-act="inst">Instrument and tuning</button>
                 <button class="ed-item ed-danger" data-act="delLayer" ${many ? '' : 'disabled'}>Delete this layer</button>
@@ -763,11 +896,30 @@
       el.tsNum.addEventListener('change', () => this.setTs());
       el.tsDen.addEventListener('change', () => this.setTs());
       el.section.addEventListener('change', () => this.edit((s) => { s.bars[this.cur.b].section = el.section.value.trim(); }));
+      el.ro.addEventListener('change', () => this.edit((s) => { const b = s.bars[this.cur.b]; if (el.ro.checked) b.ro = 1; else delete b.ro; }));
+      el.rc.addEventListener('change', () => {
+        const v = Math.round(Number(el.rc.value));
+        this.edit((s) => { const b = s.bars[this.cur.b]; if (v >= 2 && v <= 32) b.rc = v; else delete b.rc; });
+      });
+      el.ae.addEventListener('change', () => {
+        const v = [...new Set((el.ae.value.match(/\d+/g) || []).map(Number).filter((k) => k >= 1 && k <= 8))].sort((a, b) => a - b);
+        this.edit((s) => { const b = s.bars[this.cur.b]; if (v.length) b.ae = v; else delete b.ae; });
+      });
+      // The effects panel's fields: trill fret, dynamics, chord name, text.
+      const fxPop = this.root.querySelector('[data-popid="fx"]');
+      fxPop.addEventListener('change', (e) => { const t = e.target.closest('[data-fx-in]'); if (t) this.fxInput(t.dataset.fxIn, t.value.trim()); });
+      fxPop.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input[data-fx-in]')) { e.preventDefault(); e.target.blur(); } });
       el.barTempo.addEventListener('change', () => {
         const v = Math.round(Number(el.barTempo.value));
         if (this.cur.b > 0) this.edit((s) => { s.bars[this.cur.b].tempo = v >= 20 && v <= 400 ? v : null; });
       });
       el.layers.addEventListener('change', (e) => {
+        const mix = e.target.closest('[data-layer-mix]');
+        if (mix) {
+          const k = mix.dataset.layerMix, v = Number(mix.value), def = k === 'vol' ? 15 : 8;
+          this.edit((s) => { const L = s.layers[s.active]; if (v === def) delete L[k]; else L[k] = v; });
+          return;
+        }
         if (!e.target.matches('[data-layer-name]')) return;
         const v = e.target.value.trim().slice(0, 40);
         this.edit((s) => { s.layers[s.active].name = v; });
@@ -811,6 +963,12 @@
       this.closePops(pop);
       pop.hidden = !open;
       this.root.querySelector(`[data-pop="${id}"]`).setAttribute('aria-expanded', String(open));
+      // A wide menu near the right edge moves left so all of it is on screen (phones show menus as a sheet).
+      if (open && !pop.classList.contains('ed-pop-right') && !matchMedia('(max-width: 640px)').matches) {
+        pop.style.left = '';
+        const r = pop.getBoundingClientRect(), over = r.right - (document.documentElement.clientWidth - 12);
+        if (over > 0) pop.style.left = `${-Math.min(over, r.left - 12)}px`;
+      }
     }
 
     onClick(e) {
@@ -832,7 +990,11 @@
         case 'clearBeat': this.clearBeat(); keep(); break;
         case 'prevBeat': this.left(); keep(); break;
         case 'nextBeat': this.right(); keep(); break;
-        case 'fx': this.toggleFx(b.dataset.v); close(); break;
+        case 'fx': this.toggleFx(b.dataset.v); keep(); break;
+        case 'bfx': this.beatToggle(b.dataset.v); keep(); break;
+        case 'nrow': this.noteRow(b.dataset.row, b.dataset.x); keep(); break;
+        case 'brow': this.beatRow(b.dataset.row, b.dataset.x); keep(); break;
+        case 'fxTab': this.fxTab = b.dataset.v; this.paintTools(); break;
         case 'addBar': this.addBar(); close(); break;
         case 'dupBar': this.dupBar(); close(); break;
         case 'copyBar': this.copyBar(); close(); break;
@@ -1152,16 +1314,63 @@
         if (p === 'b') {
           note.b = note.b === 4 ? 2 : note.b ? 0 : 4;
           if (!note.b) delete note.b;
-        } else if (note[p]) {
+        } else if (hasFx(note, p)) {
           delete note[p];
           if (!n && (p === 'x' || p === 't')) delete bt.notes[c.s];
         } else {
-          note[p] = 1;
+          note[p] = p === 'tr' ? Math.min(MAX_FRET, note.f + 2) : 1;
+          (EXCL[p] || []).forEach((k) => delete note[k]);
           if (p === 'x') delete note.t;
           if (p === 't') { delete note.x; const pf = this.prevFret(c.b, c.i, c.s); if (pf != null) note.f = pf; }
         }
       });
       if (p === 'x' || p === 't') this.audition([c.s]);
+    }
+    // The notes an effect applies to: every note selected, or the one at the cursor.
+    noteTargets() {
+      if (this.sel) return this.selBeats().flatMap((bt) => Object.values(bt.notes));
+      const n = this.curBeat().notes[this.cur.s];
+      return n ? [n] : [];
+    }
+    // One choice of a row in the effects panel: bend amount, kind of slide, harmonic…
+    noteRow(row, x) {
+      const R = NOTE_ROWS[row], v = R.num ? Number(x) || 0 : x;
+      if (!this.noteTargets().length) { this.say(this.sel ? 'There are no notes in the selection yet.' : 'Write a note on this string first.'); return; }
+      this.edit(() => { this.noteTargets().forEach((n) => R.set(n, v)); }, { keepSel: true });
+      if (row === 'bend' || row === 'harm') this.audition();
+    }
+    beatRow(row, x) {
+      const v = BEAT_ROWS[row].num ? Number(x) || 0 : x;
+      this.edit(() => {
+        this.selBeats().forEach((bt) => {
+          if (!v) { delete bt[row]; return; }
+          bt[row] = v;
+          // alphaTab writes grace notes as short notes that take no time of their own.
+          if (row === 'gr') { bt.d = 8; bt.dots = 0; bt.tu = 0; }
+        });
+      }, { keepSel: true });
+      if (row === 'gr' && v && fillOf(this.song, this.cur.b).state === 'short') this.say('Grace notes take no time of their own, so this bar is now short. Click the striped gap to fill it, or press I to add a beat.');
+    }
+    beatToggle(p) {
+      const on = !this.selBeats().every((bt) => bt[p]);
+      this.edit(() => { this.selBeats().forEach((bt) => { if (on) bt[p] = 1; else delete bt[p]; }); }, { keepSel: true });
+    }
+    // Dynamics, chord names and text belong to the first beat selected (or the one at the cursor).
+    // Dynamics then last until the next change, so the rest of a selection is cleared of them.
+    fxInput(k, v) {
+      if (k === 'tr') {
+        const f = Math.round(Number(v));
+        if (!(f >= 0 && f <= MAX_FRET)) return;
+        this.edit(() => { this.noteTargets().forEach((n) => { if (n.tr >= 0) n.tr = f; }); }, { keepSel: true });
+        return;
+      }
+      this.edit(() => {
+        this.selBeats().forEach((bt, j) => {
+          if (j > 0 && k !== 'dy') return;
+          const val = j === 0 ? v.slice(0, k === 'ch' ? 16 : 40) : '';
+          if (val && (k !== 'dy' || DYN.includes(val))) bt[k] = val; else delete bt[k];
+        });
+      }, { keepSel: true });
     }
     prevFret(b, i, s) {
       for (let bb = b; bb >= 0; bb--) {
@@ -1250,6 +1459,7 @@
       this.edit((s) => {
         const copy = clone(s.bars[c.b]);
         copy.ts = null; copy.section = ''; copy.tempo = null;
+        del(copy, 'ro', 'rc', 'ae');
         s.bars.splice(c.b + 1, 0, copy);
         c.b++; c.i = 0;
       });
@@ -1370,18 +1580,19 @@
         this.edit(() => { notes.forEach((n) => { if (n.x) return; if (next) n.b = next; else delete n.b; }); }, { keepSel: true });
         return;
       }
-      const on = !notes.every((n) => n[p]);
+      const on = !notes.every((n) => hasFx(n, p));
       this.edit(() => {
         this.selPositions().forEach(({ b, i }) => {
           Object.entries(this.song.bars[b].beats[i].notes).forEach(([r, n]) => {
             if (!on) { delete n[p]; return; }
-            n[p] = 1;
+            n[p] = p === 'tr' ? Math.min(MAX_FRET, n.f + 2) : 1;
+            (EXCL[p] || []).forEach((k) => delete n[k]);
             if (p === 'x') delete n.t;
             if (p === 't') { delete n.x; const pf = this.prevFret(b, i, Number(r)); if (pf != null) n.f = pf; }
           });
         });
       }, { keepSel: true });
-      const name = (FX.find((f) => f.p === p) || {}).label || p;
+      const name = (FX.find((f) => f.p === p) || {}).label || { st: 'Staccato', lht: 'Left-hand tap', tr: 'Trill' }[p] || p;
       this.say(`${name} ${on ? 'on' : 'off'} for ${beats.length} beat${beats.length === 1 ? '' : 's'}.`);
     }
     // Alt+Up/Down: the selected notes (or the note at the cursor) move a fret.
@@ -1618,6 +1829,8 @@
         const marks = [];
         if (bar.section) marks.push(`<span class="eb-sec">${esc(bar.section)}</span>`);
         if (b > 0 && bar.tempo) marks.push(`<span class="eb-tempo">${bar.tempo} BPM</span>`);
+        if (bar.ae && bar.ae.length) marks.push(`<span class="eb-volta">${bar.ae.join('., ')}.</span>`);
+        if (bar.rc > 1) marks.push(`<span class="eb-rep">×${bar.rc}</span>`);
         const beams = beamsOf(bar.beats, ts);
         // A tuplet's number is written once, under the middle note of each group of three (or five...).
         const tuMark = bar.beats.map(() => false);
@@ -1639,20 +1852,37 @@
           }
           const notes = Object.values(bt.notes);
           const pm = notes.length && notes.every((x) => x.pm), lr = notes.length && notes.every((x) => x.lr);
-          return `<div class="ebt" data-b="${b}" data-i="${i}" style="width:${beatWidth(bt)}px">
-            <span class="ebt-fx">${pm ? 'PM' : lr ? 'LR' : ''}</span>
+          // Short marks above the beat, as written in tabs: PM, harmonics, picking, strums, dynamics.
+          const tags = [];
+          if (pm) tags.push('PM'); else if (lr) tags.push('LR');
+          const any = (k, v) => notes.some((x) => (v ? x[k] === v : x[k]));
+          ['a', 'p', 't', 's'].forEach((h) => { if (any('hm', h)) tags.push(`${h.toUpperCase()}H`); });
+          if (any('ac', 2)) tags.push('^'); else if (any('ac')) tags.push('>');
+          if (any('st')) tags.push('·');
+          if (any('lht')) tags.push('LT');
+          if (bt.tq) tags.push({ tt: 'T', s: 'S', p: 'P' }[bt.tq] || '');
+          if (bt.tp) tags.push(`TP${bt.tp}`);
+          if (bt.pk) tags.push(bt.pk === 'u' ? 'V' : '⊓');
+          if (bt.sm) tags.push(bt.sm === 'u' ? '↑' : '↓');
+          if (bt.fi) tags.push('fade');
+          const dy = bt.dy ? `<em>${esc(bt.dy)}</em>` : '';
+          const ann = [bt.ch ? `<b>${esc(bt.ch)}</b>` : '', bt.tx ? `<i>${esc(bt.tx)}</i>` : ''].filter(Boolean).join(' ');
+          return `<div class="ebt${bt.gr ? ' is-grace' : ''}" data-b="${b}" data-i="${i}" style="width:${beatWidth(bt)}px">
+            <span class="ebt-ann">${ann}</span>
+            <span class="ebt-fx">${dy}${esc(tags.join(' '))}</span>
             ${cells.join('')}
             <span class="est d${bt.d}${bt.dots ? ' dot' : ''}${notes.length ? '' : ' rest'}">${beams[i]}${bt.tu && tuMark[i] ? `<i>${bt.tu}</i>` : ''}</span>
           </div>`;
         }).join('');
         const gap = f.state === 'short' ? `<button type="button" class="eb-gap" data-b="${b}" style="width:${Math.max(24, Math.round(((f.want - f.have) / (WHOLE / 4)) * 30))}px" title="This bar is ${durText(f.want - f.have)} short. Click to fill it with rests." aria-label="Fill the rest of bar ${b + 1}">${'<i></i>'.repeat(n)}</button>` : '';
-        return `<div class="eb is-${f.state}" data-b="${b}" style="--n:${n}">
+        return `<div class="eb is-${f.state}${bar.ro ? ' is-ro' : ''}${bar.rc > 1 ? ' is-rc' : ''}${bar.ae && bar.ae.length ? ' is-volta' : ''}" data-b="${b}" style="--n:${n}">
           <div class="eb-top"><span class="eb-n">${b + 1}</span>${showTs ? `<span class="eb-ts">${ts[0]}/${ts[1]}</span>` : ''}${marks.join('')}</div>
           <div class="eb-body">${b === 0 ? `<div class="eb-tun">${s.tuning.map((m) => `<span>${pitchName(m)}</span>`).join('')}</div>` : ''}${beats}${gap}</div>
         </div>`;
       });
       // Only bars whose drawing changed are replaced, so the sheet doesn't rebuild under the cursor.
       const sheet = this.el.sheet, prev = this.barHtml;
+      sheet.classList.toggle('has-ann', s.bars.some((x) => x.beats.some((bt) => bt.ch || bt.tx)));
       if (!prev || prev.length !== html.length || !sheet.contains(this.caret)) {
         sheet.innerHTML = html.join('');
         this.caret = this.caret || document.createElement('div');
@@ -1743,15 +1973,12 @@
       this.root.querySelectorAll('.ed-toolbar [data-act="dur"]').forEach((x) => x.setAttribute('aria-pressed', String(beats.every((y) => y.d === Number(x.dataset.v)))));
       this.root.querySelector('[data-act="dot"]').setAttribute('aria-pressed', String(beats.every((y) => y.dots)));
       this.root.querySelector('[data-act="triplet"]').setAttribute('aria-pressed', String(beats.every((y) => y.tu)));
-      let on = 0;
       this.root.querySelectorAll('.ed-toolbar [data-act="fx"]').forEach((x) => {
         const p = x.dataset.v;
-        const pressed = BEAT_FX.includes(p) || this.sel ? notes.length > 0 && notes.every((y) => y[p]) : !!(n && n[p]);
-        if (pressed) on++;
+        const pressed = BEAT_FX.includes(p) || this.sel ? notes.length > 0 && notes.every((y) => hasFx(y, p)) : !!(n && hasFx(n, p));
         x.setAttribute('aria-pressed', String(pressed));
-        if (p === 'b') x.querySelector('[data-label]').textContent = n && n.b === 2 ? 'Half bend' : 'Bend';
       });
-      this.el.fxCount.textContent = on ? ` · ${on}` : '';
+      this.paintFx(n, bt, beats);
       const bar = this.curBar(), ts = tsAt(this.song, this.cur.b), el = this.el;
       el.barName.textContent = `Bar ${this.cur.b + 1}`;
       if (document.activeElement !== el.tsNum) el.tsNum.value = ts[0];
@@ -1759,8 +1986,37 @@
       if (document.activeElement !== el.section) el.section.value = bar.section || '';
       el.barTempoField.hidden = this.cur.b === 0;
       if (document.activeElement !== el.barTempo) el.barTempo.value = bar.tempo || '';
+      el.ro.checked = !!bar.ro;
+      if (document.activeElement !== el.rc) el.rc.value = bar.rc > 1 ? bar.rc : '';
+      if (document.activeElement !== el.ae) el.ae.value = (bar.ae || []).join(', ');
       this.root.querySelector('[data-act="undo"]').disabled = !this.undoStack.length;
       this.root.querySelector('[data-act="redo"]').disabled = !this.redoStack.length;
+    }
+
+    // The effects panel: which tab is showing, what each choice is set to, and how many effects are on here.
+    paintFx(n, bt, beats) {
+      const pop = this.root.querySelector('[data-popid="fx"]');
+      const tab = this.fxTab || 'note';
+      pop.querySelectorAll('[data-act="fxTab"]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.v === tab)));
+      pop.querySelectorAll('[data-fxpane]').forEach((x) => { x.hidden = x.dataset.fxpane !== tab; });
+      const tn = this.noteTargets();
+      pop.querySelectorAll('[data-act="nrow"]').forEach((x) => {
+        const R = NOTE_ROWS[x.dataset.row];
+        x.setAttribute('aria-pressed', String(tn.length > 0 && tn.every((y) => String(R.get(y) || '') === x.dataset.x)));
+      });
+      pop.querySelectorAll('[data-act="brow"]').forEach((x) => x.setAttribute('aria-pressed', String(beats.every((y) => String(y[x.dataset.row] || '') === x.dataset.x))));
+      pop.querySelectorAll('[data-act="bfx"]').forEach((x) => x.setAttribute('aria-pressed', String(beats.every((y) => y[x.dataset.v]))));
+      pop.querySelector('[data-row-of="shape"]').hidden = !tn.some((y) => y.b);
+      const tr = tn.find((y) => y.tr >= 0);
+      this.el.trillRow.hidden = !tr;
+      const set = (k, v) => { const f = pop.querySelector(`[data-fx-in="${k}"]`); if (f && document.activeElement !== f) f.value = v; };
+      if (tr) set('tr', tr.tr);
+      const first = beats[0] || bt;
+      set('dy', first.dy || ''); set('ch', first.ch || ''); set('tx', first.tx || '');
+      const where = this.sel ? `${beats.length} selected beat${beats.length === 1 ? '' : 's'}` : tab === 'note' ? (n ? 'The note at the cursor' : 'No note at the cursor') : 'The beat at the cursor';
+      this.el.fxWhere.textContent = where;
+      const on = (n ? NOTE_KEYS.filter((k) => hasFx(n, k)).length : 0) + BEAT_KEYS.filter((k) => bt[k]).length;
+      this.el.fxCount.textContent = on ? ` · ${on}` : '';
     }
 
     // The guitar: a neck drawn with wood, frets, strings and inlays, from the headstock to the body.
