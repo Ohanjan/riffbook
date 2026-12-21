@@ -245,6 +245,21 @@
     if (fx.length) s += `{${fx.join(' ')}}`;
     return s;
   }
+  // The time signature a bar is played and saved in. A bar that holds more than its own (in any layer)
+  // gets one long enough for all of it: otherwise alphaTab starts the next bar on time and the extra
+  // notes sound on top of it (a release at the end of a long bar ringing over the next bar's first note).
+  function playTs(song, i) {
+    const ts = tsAt(song, i), want = barLen(ts);
+    let have = want;
+    song.layers.forEach((L, k) => { have = Math.max(have, beatsAt(song, i, k).reduce((a, b) => a + beatTicks(b), 0)); });
+    if (have <= want + 0.5) return ts;
+    for (const den of [ts[1], 8, 16, 32]) {
+      if (den < ts[1]) continue;
+      const n = have / (WHOLE / den);
+      if (Math.abs(n - Math.round(n)) < 0.01) return [Math.round(n), den];
+    }
+    return [Math.ceil(have / (WHOLE / 32)), 32];
+  }
   function toTex(song) {
     if (!song.layers) song = { ...song, layers: [{ id: 'l0', name: '' }], active: 0 };
     const head = [window.RBTone ? RBTone.comment(toneOf(song)) : '', `\\title "${texStr(song.title || 'Untitled')}"`].filter(Boolean);
@@ -262,8 +277,8 @@
       const bars = song.bars.map((bar, i) => {
         const meta = [];
         if (k === 0) {
-          const ts = tsAt(song, i);
-          if (i === 0 || !sameTs(ts, tsAt(song, i - 1))) meta.push(`\\ts (${ts[0]} ${ts[1]})`);
+          const ts = playTs(song, i);
+          if (i === 0 || !sameTs(ts, playTs(song, i - 1))) meta.push(`\\ts (${ts[0]} ${ts[1]})`);
           if (i > 0 && bar.tempo) meta.push(`\\tempo ${bar.tempo}`);
           if (bar.section) meta.push(`\\section "${texStr(bar.section)}"`);
           if (bar.ro) meta.push('\\ro');
@@ -2053,7 +2068,7 @@
       const c = this.cur, s = this.song, f = fillOf(s, c.b);
       let txt = `Bar ${c.b + 1} of ${s.bars.length} · beat ${c.i + 1} · ${pitchName(s.tuning[c.s])} string`;
       if (f.state === 'short') txt += ` · this bar is ${durText(f.want - f.have)} short`;
-      if (f.state === 'over') txt += ` · this bar is ${durText(f.have - f.want)} too long`;
+      if (f.state === 'over') { const pt = playTs(s, c.b); txt += ` · this bar is ${durText(f.have - f.want)} too long, so it plays as ${pt[0]}/${pt[1]} and the next bar waits for it`; }
       this.el.status.textContent = txt;
       this.el.status.classList.toggle('is-warn', f.state === 'over');
     }
